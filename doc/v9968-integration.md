@@ -1,7 +1,7 @@
 # Experimental V9968 integration
 
 This branch integrates [buppu3/openMSX](https://github.com/buppu3/openMSX),
-`msx2pp` commit `14215c7395649c3981fcc56733d0720acc11c1fd`, including its
+`msx2pp` commit `aea339bed64a63d851e14747cd2422dc02a02d82`, including its
 `v9968` history through `194a769d98efd02c8a66a35e50e8e7790eb85efe`.
 The V9968 implementation is buppu3's work; the merge retains that history.
 The author's introduction is preserved in [v9968-upstream-readme.md](v9968-upstream-readme.md).
@@ -17,7 +17,11 @@ firmware as the ordinary FS-A1GT. `Panasonic_FS-A1ST_V9968` is also available.
 These are emulated machine variants with the **primary** VDP replaced; they do
 not imply that a stock Panasonic contains this hardware.
 
-Software can enable **S16, register 20 bit 7**, for sixteen mode-2 hardware
+Registers 20 and 21 ignore writes after a reset until software clears bit 7 of
+port 9Ch (8Ch on the extension). Software that writes them without unlocking,
+which earlier builds allowed, has no effect on them.
+
+Software can then enable **S16, register 20 bit 7**, for sixteen mode-2 hardware
 sprites per scanline instead of eight. No new sprite artwork, extended palette,
 or sprite mode 3 is required. The total remains 32 hardware sprites. Multi-layer
 characters consume more than one sprite per scanline, so S16 does not guarantee

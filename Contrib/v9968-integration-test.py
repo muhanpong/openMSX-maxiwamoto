@@ -98,6 +98,35 @@ def main():
         assert sprites(16,True)&0x40==0
         assert sprites(17,True)&0x5f==0x50
         results.append('S16 raises mode-2 overflow from ninth to seventeenth sprite')
+        # Changing only SP3 must move the sprite tables to the new mode's layout.
+        def collision():
+            blob('memory',0xc003,bytes(1))
+            blob('memory',0xc120,bytes.fromhex('f3 db 99 e6 20 28 fa 32 03 c0 18 fe'))
+            regs({15:0});e.command('reg PC 0xc120');e.advance(.1)
+            return int(e.command('debug read memory 0xc003'))!=0
+        def mode3Sprites(pattern):
+            blob('physical VRAM',0,bytes(0x20000))
+            sprite=bytes([60,0,16,0,60,0x20,16,0])
+            blob('physical VRAM',0x1f800,sprite*2+bytes([216,0]))
+            for y in range(16):blob('physical VRAM',0x10000+y*128,bytes([pattern])*8)
+        regs({0:6,1:0x62,5:0xf0,6:0,8:8,9:0x80,11:3,20:0})
+        mode3Sprites(0)
+        regs({20:8,0:0xe})
+        assert not collision()
+        regs({20:0,0:6})
+        mode3Sprites(0x11)
+        regs({20:8,0:0xe})
+        assert collision()
+        results.append('SP3-only write selects the mode-3 sprite tables')
+        blob('physical VRAM',0x7400,bytes([15])*512)
+        blob('physical VRAM',0x7600,bytes([60,60,0,0])*2+bytes([216,0,0,0]))
+        blob('physical VRAM',0x7800,bytes([255])*32)
+        regs({5:0xef,6:0xf,11:0,0:6})
+        e.advance(.02)
+        regs({20:0})
+        e.advance(.04);collision() # discard any flag raised while SP3 was set
+        assert collision()
+        results.append('Clearing SP3 restores the mode-2 sprite tables')
         # Persist an interrupted RGB5 palette write, including the extended index.
         regs({20:0x90,16:200})
         e.command('debug write ioports 0x9a 31;debug write ioports 0x9a 7')

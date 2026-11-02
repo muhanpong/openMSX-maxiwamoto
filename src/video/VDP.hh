@@ -126,6 +126,10 @@ public:
 	 */
 	[[nodiscard]] PostProcessor* getPostProcessor() const;
 
+	[[nodiscard]] bool isLockExtReg() const {
+		return hasLockExtReg() ? lockExtReg : false;
+	}
+
 	[[nodiscard]] bool useHS() const {
 		return compatibleMemoryTiming ? isHS() : hasHS();
 	}
@@ -163,7 +167,11 @@ public:
 	}
 
 	[[nodiscard]] bool isFIL() const {
-		return hasFIL() & ((controlRegs[21] & 0x40) != 0);
+		return hasFIL() && (hasV58() ? ((controlRegs[20] & 0x20) != 0) : ((controlRegs[21] & 0x40) != 0));
+	}
+
+	[[nodiscard]] bool isCEIE() const {
+		return hasCEIE() && (hasV58() ? ((controlRegs[20] & 0x40) != 0) : ((controlRegs[21] & 0x80) != 0));
 	}
 
 	[[nodiscard]] bool isSPS() const {
@@ -245,6 +253,10 @@ public:
 		return (version & VM_YJK) != 0;
 	}
 
+	[[nodiscard]] bool hasLockExtReg() const {
+		return (version & VM_V9968_NEW) != 0;
+	}
+
 	[[nodiscard]] bool hasHS() const {
 		return (version & VM_V9968) != 0;
 	}
@@ -278,6 +290,10 @@ public:
 	}
 
 	[[nodiscard]] bool hasFIL() const {
+		return (version & VM_V9968) != 0;
+	}
+
+	[[nodiscard]] bool hasCEIE() const {
 		return (version & VM_V9968) != 0;
 	}
 
@@ -963,6 +979,28 @@ public:
 
 	/** The last completed frame, could be nullptr. */
 	[[nodiscard]] const RawFrame* getLastFrame() const;
+
+	bool getCommandEndIntr() {
+		return commandEndIntr;
+	}
+
+	void reqCommandEndIntr() {
+		commandEndIntr = true;
+		updateCEIE(isCEIE());
+	}
+
+	void clrCommandEndIntr() {
+		commandEndIntr = false;
+		updateCEIE(isCEIE());
+	}
+
+	void updateCEIE(bool ena) {
+		if (ena && commandEndIntr && hasCEIE()) {
+			irqCommandEnd.set();
+		} else {
+			irqCommandEnd.reset();
+		}
+	}
 
 	template<typename Archive>
 	void serialize(Archive& ar, unsigned version);
@@ -1699,8 +1737,9 @@ private:
 	/** Cached CPU reference */
 	MSXCPU& cpu;
 	const uint8_t fixedVDPIOdelayCycles;
-
-	int spsTopPlane;
+	bool commandEndIntr;			// ToDo: add serializer
+	int spsTopPlane;				// ToDo: add serializer
+	bool lockExtReg;				// ToDo: add serializer
 	bool compatibleMemoryTiming;	// Use V9968 timing only in HS mode;
 };
 SERIALIZE_CLASS_VERSION(VDP, 15);

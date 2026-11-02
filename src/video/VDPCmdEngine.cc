@@ -2766,7 +2766,12 @@ void VDPCmdEngine::startLfmc(EmuTime time)
 	transfer = false;
 	setStatusChangeTime(EmuTime::zero());
 	status |= TR;
-	nextAccessSlot(time);
+	if (useHS()) {
+		bool dstExt  = getMXD(ARG, vdp.canEVR());
+		nextAccessSlotHs(time, 1, isHS() ? 0 : waitLfmc, checkCache(false, Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+	} else {
+		nextAccessSlot(time);
+	}
 	phase = 0;
 }
 
@@ -2783,10 +2788,11 @@ void VDPCmdEngine::executeLfmc(EmuTime limit)
 	bool doPset  = !dstExt || hasExtendedVRAM;
 	unsigned dstAddr = Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar());
 	auto calculator = getSlotCalculator(limit);
+	bool vramWrite = false;
 
 	switch (phase) {
 	case 0:
-loop:	if (calculator.limitReached()) [[unlikely]] { phase = 0; break; }
+loop:	if (calculator.limitReached()) [[unlikely]] { vramWrite = false; phase = 0; break; }
 		if (fontWidthCount <= 0) {
 			if (!transfer) { phase = 0; break; }
 			transfer = false;
@@ -2795,14 +2801,14 @@ loop:	if (calculator.limitReached()) [[unlikely]] { phase = 0; break; }
 		}
 		[[fallthrough]];
 	case 1:
-		if (calculator.limitReached()) [[unlikely]] { phase = 1; break; }
+		if (calculator.limitReached()) [[unlikely]] { vramWrite = false; phase = 1; break; }
 		if (doPset) [[likely]] {
 			tmpDst = vram.cmdWriteWindow.readNP(dstAddr);
 		}
 		calculator.next(Delta::D1);
 		[[fallthrough]];
 	case 2: {
-		if (calculator.limitReached()) [[unlikely]] { phase = 2; break; }
+		if (calculator.limitReached()) [[unlikely]] { vramWrite = true; phase = 2; break; }
 		if (doPset) [[likely]] {
 			uint8_t col = (tmpSrc & 0x80) ? fontColor : vdp.getFontBackgroundColor();
 			col &= Mode::COLOR_MASK;
@@ -2828,8 +2834,14 @@ loop:	if (calculator.limitReached()) [[unlikely]] { phase = 0; break; }
 	default:
 		UNREACHABLE;
 	}
-	engineTime = calculator.getTime();
-	this->calcFinishTime(tmpNX, tmpNY, 64 + 32 + 24);
+
+	if (CMD) {
+		if (useHS()) {
+			nextAccessSlotHs(limit, 1, isHS() ? 0 : waitLfmc, checkCache(vramWrite, Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+		} else {
+			nextAccessSlot(limit);
+		}
+	}
 }
 
 /** Logical rotate VRAM -> VRAM.
@@ -4929,6 +4941,7 @@ void VDPCmdEngine::commandDone(EmuTime time)
 	setStatusChangeTime(EmuTime::infinity());
 	vram.cmdReadWindow.disable(time);
 	vram.cmdWriteWindow.disable(time);
+	vdp.reqCommandEndIntr();
 }
 
 // Take VDPCmdEngine info like {sx,sy} (or {dx,dy}), {nx,ny}, ...

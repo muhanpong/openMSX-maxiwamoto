@@ -250,10 +250,18 @@ VDP::VDP(const DeviceConfig& config)
 		controlValueMasks[20] |= 0x80;
 	}
 	if (hasFIL()) {
-		controlValueMasks[21] |= 0x40;
+		if (hasV58()) {
+			controlValueMasks[20] |= 0x20;
+		} else {
+			controlValueMasks[21] |= 0x40;
+		}
 	}
-	if (hasISR()) {
-		controlValueMasks[21] |= 0x80;
+	if (hasCEIE()) {
+		if (hasV58()) {
+			controlValueMasks[20] |= 0x40;
+		} else {
+			controlValueMasks[21] |= 0x80;
+		}
 	}
 	if (hasSPS()) {
 		controlValueMasks[25] |= 0x80;
@@ -443,6 +451,8 @@ void VDP::resetInit()
 	}
 	//
 	spsTopPlane = 0;
+	lockExtReg = true;
+	commandEndIntr = false;
 }
 
 void VDP::resetMasks(EmuTime time)
@@ -663,10 +673,6 @@ void VDP::execCpuVramAccess(EmuTime time)
 void VDP::execSyncCmdDone(EmuTime time)
 {
 	cmdEngine->sync(time);
-
-	if (controlRegs[21] & 0x80) {
-		irqCommandEnd.set();
-	}
 }
 
 // The vertical timing of the V9938 hangs off one display line counter. It is
@@ -1015,6 +1021,9 @@ void VDP::writeIO(uint16_t port, uint8_t value, EmuTime time_)
 		break;
 	}
 	case 4: {	// interrupt clear register
+		if (hasLockExtReg()) {
+			lockExtReg = (value & 0x80) != 0x00;
+		}
 		if (hasISR()) {
 			if (value & 0x01) {
 				// clear H bit
@@ -1027,7 +1036,7 @@ void VDP::writeIO(uint16_t port, uint8_t value, EmuTime time_)
 			}
 			if (value & 0x04) {
 				// clear CEI bit
-				irqCommandEnd.reset();
+				clrCommandEndIntr();
 			}
 		}
 		break;
@@ -1488,12 +1497,16 @@ uint8_t VDP::readIO(uint16_t port, EmuTime time_)
 	case 3:
 		return 0xFF;
 	case 4: {
-		if (hasISR()) {
-			return ((statusReg0 & 0x80) ? 0x01 : 0x00)					// F
-				   | ((peekStatusReg(1, time) & 0x01) ? 0x02 : 0x00)	// FH
-				   | (irqCommandEnd.getState() ? 0x04 : 0x00);			// CEI
+		uint8_t result = (hasLockExtReg() || hasISR()) ? 0x00 : 0xFF;
+		if (hasLockExtReg()) {
+			if (isLockExtReg())				   result |= 0x80;	// LockExtReg
 		}
-		return 0xFF;
+		if (hasISR()) {
+			if (statusReg0 & 0x80)             result |= 0x01;	// F
+			if (peekStatusReg(1, time) & 0x01) result |= 0x02;	// FH
+			if (getCommandEndIntr())		   result |= 0x04;	// CEI
+		}
+		return result;
 	}
 	default:
 		UNREACHABLE;
@@ -1519,6 +1532,21 @@ void VDP::changeRegister(uint8_t reg, uint8_t val, EmuTime time)
 			cmdEngine->setCmdReg(reg - 32, val, time);
 		}
 		return;
+	}
+
+	// In V9968, R#14 is masked only during writes.
+	// R#14 is not masked during V58 register switches, increments, or reads.
+	if (reg == 14) {
+		if (canEVR() && !isEVR()) {
+			val &= 0x07;
+		}
+	}
+
+	// lock_ext_regs
+	if (reg == 20 || reg == 21) {
+		if (isLockExtReg()) {
+			return;
+		}
 	}
 
 	// Make sure only bits that actually exist are written.
@@ -1648,6 +1676,9 @@ void VDP::changeRegister(uint8_t reg, uint8_t val, EmuTime time)
 		if (hasS16()  && (change & 0x80)) {
 			syncAtNextLine(syncSetSprites, time);
 		}
+		if (hasV58() && hasCEIE() && ((change & 0x40) != 0x00)) {
+			updateCEIE((val & 0x40) != 0x00);	
+		}
 		break;
 	case 21:
 		if (hasFID() && (change & 0x01)) {
@@ -1658,6 +1689,9 @@ void VDP::changeRegister(uint8_t reg, uint8_t val, EmuTime time)
 			bool v9968 = (val & 0x01) == 0;
 			updateChipVersion(v9968);
 			updateEVRMode(v9968, time);
+		}
+		if (!hasV58() && hasCEIE() && ((change & 0x80) != 0x00)) {
+			updateCEIE((val & 0x80) != 0x00);	
 		}
 		break;
 	case 23:
@@ -1977,16 +2011,22 @@ void VDP::updateDisplayMode(DisplayMode newMode, bool cmdBit, bool sp3Bit, EmuTi
 
 void VDP::updateAddressMask(bool evr)
 {
-	controlValueMasks[ 2] = evr ? 0xFF : 0xFF;
-	controlValueMasks[ 4] = evr ? 0x7F : 0x7F;
-	controlValueMasks[ 6] = evr ? 0x7F : 0x7F;
-	controlValueMasks[10] = evr ? 0x0F : 0x0F;
-	controlValueMasks[11] = evr ? 0x07 : 0x07;
-	controlValueMasks[14] = evr ? 0x0F : 0x07;
+	controlValueMasks[ 2] = evr ? 0xFF : 0x7F;
+	controlValueMasks[ 4] = evr ? 0x7F : 0x3F;
+	controlValueMasks[ 6] = evr ? 0x7F : 0x3F;
+	controlValueMasks[10] = evr ? 0x0F : 0x03;
+	controlValueMasks[11] = evr ? 0x07 : 0x03;
+	controlValueMasks[14] = evr ? 0x0F : 0x0F;	// The most significant bit of R#14 is not reset
 }
 
 void VDP::updateEVRMode(bool evr, EmuTime time) {
 	updateAddressMask(evr);
+	changeRegister( 2, controlRegs[ 2], time);
+	changeRegister( 4, controlRegs[ 4], time);
+	changeRegister( 6, controlRegs[ 6], time);
+	changeRegister(10, controlRegs[10], time);
+	changeRegister(11, controlRegs[11], time);
+	changeRegister(14, controlRegs[14], time);
 	vram->updateEVRMode(evr, time);
 }
 

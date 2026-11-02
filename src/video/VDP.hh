@@ -1746,12 +1746,12 @@ private:
 	/** Cached CPU reference */
 	MSXCPU& cpu;
 	const uint8_t fixedVDPIOdelayCycles;
-	bool commandEndIntr;			// ToDo: add serializer
-	int spsTopPlane;				// ToDo: add serializer
-	bool lockExtReg;				// ToDo: add serializer
+	bool commandEndIntr;
+	int spsTopPlane;
+	bool lockExtReg;
 	bool compatibleMemoryTiming;	// Use V9968 timing only in HS mode;
 };
-SERIALIZE_CLASS_VERSION(VDP, 15);
+SERIALIZE_CLASS_VERSION(VDP, 16);
 
 } // namespace openmsx
 

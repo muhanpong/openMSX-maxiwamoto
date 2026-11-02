@@ -1845,6 +1845,14 @@ void VDP::changeRegister(uint8_t reg, uint8_t val, EmuTime time)
 			scheduleLineCountReset(time);
 		}
 		break;
+	case 20:
+		if (hasSP3() && (change & 0x08)) {
+			// updateDisplayMode() above ran with the old SP3 value in
+			// controlRegs, and later mode changes see no sprite mode change.
+			updateSpritePatternBase(time);
+			updateSpriteAttributeBase(time);
+		}
+		break;
 	case 19:
 	case 23:
 		scheduleHScan(time);

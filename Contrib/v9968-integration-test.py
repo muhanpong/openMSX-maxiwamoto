@@ -63,6 +63,17 @@ def main():
         e.command('set old [machine];set new [create_machine];${new}::load_machine Test_V9968;activate_machine $new;delete_machine $old;carta insert '+tcl_path(rom)+' -romtype ASCII16;set power on')
         e.advance(3)
         assert int(e.command('debug size {physical VRAM}'))==262144
+        # R#20 and R#21 ignore writes until OUT 9Ch clears the lock.
+        def lockPort():
+            blob('memory',0xc140,bytes.fromhex('f3 db 9c 32 04 c0 18 fe'))
+            e.command('reg PC 0xc140');e.advance(.02)
+            return int(e.command('debug read memory 0xc004'))
+        regs({20:0x80})
+        assert int(e.command('debug read {VDP regs} 20'))==0
+        assert lockPort()&0x80
+        e.command('debug write ioports 0x9c 0')
+        assert not lockPort()&0x80
+        results.append('Reset locks R#20/R#21 until OUT 9Ch unlocks them')
         regs({21:0,15:1})
         assert int(e.command('debug read {VDP status regs} 1'))&62==6
         regs({21:1})
@@ -110,6 +121,23 @@ def main():
         restore(state);e.command('set pause off');e.advance(.1)
         assert read('physical VRAM',0x20000,65536)==expected=='a5'*65536
         results.append('Extended VRAM commands and in-flight command save/load')
+        # Lock, pending CEI and the EVR-dependent register masks survive a load.
+        regs({2:0xff,21:0})
+        assert int(e.command('debug read {VDP regs} 2'))==0xff
+        cei=lockPort()&0x04
+        assert cei and not lockPort()&0x80
+        state=out/'v9968-unlocked.oms';e.command('store_machine [machine] '+tcl_path(state))
+        restore(state);e.command('set pause off')
+        assert lockPort()&0x84==cei
+        regs({2:0x80})
+        assert int(e.command('debug read {VDP regs} 2'))==0x80
+        regs({2:0x1f})
+        e.command('debug write ioports 0x9c 0x80')
+        state=out/'v9968-locked.oms';e.command('store_machine [machine] '+tcl_path(state))
+        restore(state);e.command('set pause off')
+        assert lockPort()&0x80
+        e.command('debug write ioports 0x9c 0')
+        results.append('Register lock, pending CEI and EVR masks survive save/load')
         e.command('ext HRA_V9968')
         assert int(e.command('debug size {physical V9968 VRAM}'))==262144
         results.append('External V9968 cartridge can coexist with primary VDP')

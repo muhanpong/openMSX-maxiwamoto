@@ -2693,6 +2693,22 @@ void VDP::serialize(Archive& ar, unsigned serVersion)
 		secondCpuVramReqData = cpuVramData;
 	}
 
+	if (ar.versionAtLeast(serVersion, 16)) {
+		ar.serialize("spsTopPlane",    spsTopPlane,
+		             "lockExtReg",     lockExtReg,
+		             "commandEndIntr", commandEndIntr);
+	} else if constexpr (Archive::IS_LOADER) {
+		// Older states predate the lock, so their software never unlocked.
+		lockExtReg = false;
+		commandEndIntr = irqCommandEnd.getState();
+	}
+	if constexpr (Archive::IS_LOADER) {
+		// These masks depend on the restored registers.
+		if (canEVR()) {
+			updateAddressMask(isEVR());
+		}
+	}
+
 	// externalVideo does not need serializing. It is set on load by the
 	// external video source (e.g. PioneerLDControl).
 	//

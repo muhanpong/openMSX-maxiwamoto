@@ -80,6 +80,9 @@ void DummyRenderer::updateDisplayMode(DisplayMode /*mode*/, EmuTime /*time*/) {
 void DummyRenderer::updateNameBase(unsigned /*addr*/, EmuTime /*time*/) {
 }
 
+void DummyRenderer::updateVRAMBank(EmuTime /*time*/) {
+}
+
 void DummyRenderer::updatePatternBase(unsigned /*addr*/, EmuTime /*time*/) {
 }
 

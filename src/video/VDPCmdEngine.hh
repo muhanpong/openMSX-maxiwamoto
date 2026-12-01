@@ -524,7 +524,7 @@ private:
 
 	BooleanSetting cmdForceHsSetting;
 };
-SERIALIZE_CLASS_VERSION(VDPCmdEngine, 5);
+SERIALIZE_CLASS_VERSION(VDPCmdEngine, 6);
 
 } // namespace openmsx
 

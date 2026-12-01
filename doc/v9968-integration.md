@@ -21,6 +21,14 @@ Registers 20 and 21 ignore writes after a reset until software clears bit 7 of
 port 9Ch (8Ch on the extension). Software that writes them without unlocking,
 which earlier builds allowed, has no effect on them.
 
+The V9968 also has 4 MiB of VRAM in sixteen 256 KiB banks. Register 28 selects
+the CPU bank, register 29 the background and sprite banks, and register 30 the
+command source and destination banks. They accept writes only while unlocked and
+out of compatible mode, and return to 0 when software sets V58. The debugger
+shows all banks as `VRAM 4MB` and `physical VRAM 4MB`. As in the V9968 RTL, the
+line interrupt only matches screen lines -1 to 233, and LFMC keeps DY and NY.
+This part comes from the stadhero port's `openmsx-v9968-4mb-rtl.patch`.
+
 Software can then enable **S16, register 20 bit 7**, for sixteen mode-2 hardware
 sprites per scanline instead of eight. No new sprite artwork, extended palette,
 or sprite mode 3 is required. The total remains 32 hardware sprites. Multi-layer

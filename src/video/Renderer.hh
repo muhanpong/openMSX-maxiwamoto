@@ -171,6 +171,11 @@ public:
 	  */
 	virtual void updateNameBase(unsigned addr, EmuTime time) = 0;
 
+	/** V9968: the background VRAM bank (R#29) is about to change.
+	  * @param time The moment in emulated time this change occurs.
+	  */
+	virtual void updateVRAMBank(EmuTime time) = 0;
+
 	/** Informs the renderer of a pattern table base address change.
 	  * @param addr The new base address.
 	  * @param time The moment in emulated time this change occurs.

@@ -852,7 +852,7 @@ void VDPCmdEngine::startPointHs(EmuTime time)
 	setReadMask(time, vram, vdp.canEVR(), true);	//vram.cmdReadWindow.setMask(0x3FFFF, ~0u << 18, time);
 	setWriteMask(time, vram, vdp.canEVR(), false);	//vram.cmdWriteWindow.disable(time);
 	bool srcExt  = getMXS(ARG, vdp.canEVR());
-	nextAccessSlotHs(time, 1, isHS() ? 0 : waitPoint, checkCache(false, Mode::addressOf(SX, SY, vdp.isEVR(), srcExt, vdp.isPlanar())));
+	nextAccessSlotHs(time, 1, isHS() ? 0 : waitPoint, checkCache(false, (Mode::addressOf(SX, SY, vdp.isEVR(), srcExt, vdp.isPlanar())) | vram.cmdReadWindow.getBankBits()));
 	setStatusChangeTime(EmuTime::zero()); // will finish soon
 }
 
@@ -915,7 +915,7 @@ void VDPCmdEngine::startPsetHs(EmuTime time)
 	setReadMask(time, vram, vdp.canEVR(), false);	//vram.cmdReadWindow.disable(time);
 	setWriteMask(time, vram, vdp.canEVR(), true);	//vram.cmdWriteWindow.setMask(0x3FFFF, ~0u << 18, time);
 	bool dstExt = getMXD(ARG, vdp.canEVR());
-	nextAccessSlotHs(time, 1, isHS() ? 0 : waitPset, checkCache(false, Mode::addressOf(DX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+	nextAccessSlotHs(time, 1, isHS() ? 0 : waitPset, checkCache(false, (Mode::addressOf(DX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())) | vram.cmdWriteWindow.getBankBits()));
 	setStatusChangeTime(EmuTime::zero()); // will finish soon
 	phase = 0;
 }
@@ -933,7 +933,7 @@ void VDPCmdEngine::executePsetHs(EmuTime limit)
 		if (doPset) [[likely]] {
 			tmpDst = vram.cmdWriteWindow.readNP(addr);
 		}
-		nextAccessSlotHs(1, isHS() ? 0 : waitPset, checkCache(true, Mode::addressOf(DX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+		nextAccessSlotHs(1, isHS() ? 0 : waitPset, checkCache(true, (Mode::addressOf(DX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())) | vram.cmdWriteWindow.getBankBits()));
 		[[fallthrough]];
 	case 1:
 		if (engineTime >= limit) [[unlikely]] { phase = 1; break; }
@@ -1003,7 +1003,7 @@ void VDPCmdEngine::startSrchHs(EmuTime time)
 	setWriteMask(time, vram, vdp.canEVR(), false);	//vram.cmdWriteWindow.disable(time);
 	ASX = SX;
 	bool srcExt  = getMXS(ARG, vdp.canEVR());
-	nextAccessSlotHs(time, 1, isHS() ? 0 : waitSrch, checkCache(false, Mode::addressOf(ASX, SY, vdp.isEVR(), srcExt, vdp.isPlanar())));
+	nextAccessSlotHs(time, 1, isHS() ? 0 : waitSrch, checkCache(false, (Mode::addressOf(ASX, SY, vdp.isEVR(), srcExt, vdp.isPlanar())) | vram.cmdReadWindow.getBankBits()));
 	setStatusChangeTime(EmuTime::zero()); // we can find it any moment
 }
 
@@ -1041,7 +1041,7 @@ void VDPCmdEngine::executeSrchHs(EmuTime limit)
 			commandDone(calculator.getTime());
 			break;
 		}
-		calculator.nextHs(1, isHS() ? 0 : waitSrch, checkCache(false, Mode::addressOf(ASX, SY, vdp.isEVR(), srcExt, vdp.isPlanar())));
+		calculator.nextHs(1, isHS() ? 0 : waitSrch, checkCache(false, (Mode::addressOf(ASX, SY, vdp.isEVR(), srcExt, vdp.isPlanar())) | vram.cmdReadWindow.getBankBits()));
 	}
 	engineTime = calculator.getTime();
 }
@@ -1155,7 +1155,7 @@ void VDPCmdEngine::startLineHs(EmuTime time)
 	ADX = DX;
 	ANX = 0;
 	bool dstExt = getMXD(ARG, vdp.canEVR());
-	nextAccessSlotHs(time, 1, isHS() ? 0 : waitLine, checkCache(false, Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+	nextAccessSlotHs(time, 1, isHS() ? 0 : waitLine, checkCache(false, (Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())) | vram.cmdWriteWindow.getBankBits()));
 	setStatusChangeTime(EmuTime::zero()); // TODO can still be optimized
 	phase = 0;
 }
@@ -1178,7 +1178,7 @@ loop:		if (calculator.limitReached()) [[unlikely]] { phase = 0; break; }
 		if (doPset) [[likely]] {
 			tmpDst = vram.cmdWriteWindow.readNP(addr);
 		}
-		calculator.nextHs(1, isHS() ? 0 : waitLine, checkCache(true, Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+		calculator.nextHs(1, isHS() ? 0 : waitLine, checkCache(true, (Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())) | vram.cmdWriteWindow.getBankBits()));
 		[[fallthrough]];
 	case 1: {
 		if (calculator.limitReached()) [[unlikely]] { phase = 1; break; }
@@ -1236,7 +1236,7 @@ loop:		if (calculator.limitReached()) [[unlikely]] { phase = 0; break; }
 			}
 		}
 		addr = Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar());
-		calculator.nextHs(1, isHS() ? 0 : waitLine, checkCache(false, addr));
+		calculator.nextHs(1, isHS() ? 0 : waitLine, checkCache(false, (addr) | vram.cmdWriteWindow.getBankBits()));
 		goto loop;
 	}
 	default:
@@ -1380,7 +1380,7 @@ void VDPCmdEngine::startLmmvHs(EmuTime time)
 	ADX = DX;
 	ANX = tmpNX;
 	bool dstExt = getMXD(ARG, vdp.canEVR());
-	nextAccessSlotHs(time, 1, isHS() ? 0 : waitLmmv, checkCache(false, Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+	nextAccessSlotHs(time, 1, isHS() ? 0 : waitLmmv, checkCache(false, (Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())) | vram.cmdWriteWindow.getBankBits()));
 	calcFinishTime(tmpNX, tmpNY, isHS() ? (1 + 1) : (1 + 1 + waitLmmv + waitLmmv));
 	phase = 0;
 }
@@ -1406,7 +1406,7 @@ loop:		if (calculator.limitReached()) [[unlikely]] { phase = 0; break; }
 		if (doPset) [[likely]] {
 			tmpDst = vram.cmdWriteWindow.readNP(addr);
 		}
-		calculator.nextHs(1, isHS() ? 0 : waitLmmv, checkCache(true, Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+		calculator.nextHs(1, isHS() ? 0 : waitLmmv, checkCache(true, (Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())) | vram.cmdWriteWindow.getBankBits()));
 		[[fallthrough]];
 	case 1: {
 		if (calculator.limitReached()) [[unlikely]] { phase = 1; break; }
@@ -1425,7 +1425,7 @@ loop:		if (calculator.limitReached()) [[unlikely]] { phase = 0; break; }
 			}
 		}
 		addr = Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar());
-		calculator.nextHs(1, isHS() ? 0 : waitLmmv, checkCache(false, addr));
+		calculator.nextHs(1, isHS() ? 0 : waitLmmv, checkCache(false, (addr) | vram.cmdWriteWindow.getBankBits()));
 		goto loop;
 	}
 	default:
@@ -1596,7 +1596,7 @@ void VDPCmdEngine::startLmmmHs(EmuTime time)
 	ADX = DX;
 	ANX = tmpNX;
 	bool srcExt  = getMXS(ARG, vdp.canEVR());
-	nextAccessSlotHs(time, 1, isHS() ? 0 : waitLmmm, checkCache(false, Mode::addressOf(ASX, SY, vdp.isEVR(), srcExt, vdp.isPlanar())));
+	nextAccessSlotHs(time, 1, isHS() ? 0 : waitLmmm, checkCache(false, (Mode::addressOf(ASX, SY, vdp.isEVR(), srcExt, vdp.isPlanar())) | vram.cmdReadWindow.getBankBits()));
 	calcFinishTime(tmpNX, tmpNY, isHS() ? (1 + 1 + 1) : (1 + 1 + 1 + waitLmmm + waitLmmm + waitLmmm));
 	phase = 0;
 }
@@ -1626,14 +1626,14 @@ loop:		if (calculator.limitReached()) [[unlikely]] { phase = 0; break; }
 		       tmpSrc = 0xFF;
 		}
 
-		calculator.nextHs(1, isHS() ? 0 : waitLmmm, checkCache(false, dstAddr));
+		calculator.nextHs(1, isHS() ? 0 : waitLmmm, checkCache(false, (dstAddr) | vram.cmdWriteWindow.getBankBits()));
 		[[fallthrough]];
 	case 1:
 		if (calculator.limitReached()) [[unlikely]] { phase = 1; break; }
 		if (doPset) [[likely]] {
 			tmpDst = vram.cmdWriteWindow.readNP(dstAddr);
 		}
-		calculator.nextHs(1, isHS() ? 0 : waitLmmm, checkCache(true, dstAddr));
+		calculator.nextHs(1, isHS() ? 0 : waitLmmm, checkCache(true, (dstAddr) | vram.cmdWriteWindow.getBankBits()));
 		[[fallthrough]];
 	case 2: {
 		if (calculator.limitReached()) [[unlikely]] { phase = 2; break; }
@@ -1652,7 +1652,7 @@ loop:		if (calculator.limitReached()) [[unlikely]] { phase = 0; break; }
 			}
 		}
 		dstAddr = Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar());
-		calculator.nextHs(1, isHS() ? 0 : waitLmmm, checkCache(false, Mode::addressOf(ASX, SY, vdp.isEVR(), srcExt, vdp.isPlanar())));
+		calculator.nextHs(1, isHS() ? 0 : waitLmmm, checkCache(false, (Mode::addressOf(ASX, SY, vdp.isEVR(), srcExt, vdp.isPlanar())) | vram.cmdReadWindow.getBankBits()));
 		goto loop;
 	}
 	default:
@@ -1725,7 +1725,7 @@ void VDPCmdEngine::startLmcmHs(EmuTime time)
 	transfer = true;
 	status |= TR;
 	bool srcExt  = getMXS(ARG, vdp.canEVR());
-	nextAccessSlotHs(time, 1, isHS() ? 0 : waitLmcm, checkCache(false, Mode::addressOf(ASX, SY, vdp.isEVR(), srcExt, vdp.isPlanar())));
+	nextAccessSlotHs(time, 1, isHS() ? 0 : waitLmcm, checkCache(false, (Mode::addressOf(ASX, SY, vdp.isEVR(), srcExt, vdp.isPlanar())) | vram.cmdReadWindow.getBankBits()));
 	setStatusChangeTime(EmuTime::zero());
 }
 
@@ -1838,7 +1838,7 @@ void VDPCmdEngine::startLmmcHs(EmuTime time)
 	// Baltak Rampage: characters in greetings part are one pixel offset
 	status |= TR;
 	bool dstExt = getMXD(ARG, vdp.canEVR());
-	nextAccessSlotHs(time, 1, isHS() ? 0 : waitLmmc, checkCache(true, Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+	nextAccessSlotHs(time, 1, isHS() ? 0 : waitLmmc, checkCache(true, (Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())) | vram.cmdWriteWindow.getBankBits()));
 }
 
 template<typename Mode, typename LogOp>
@@ -2001,7 +2001,7 @@ void VDPCmdEngine::startHmmvHs(EmuTime time)
 	ADX = DX;
 	ANX = tmpNX;
 	bool dstExt = getMXD(ARG, vdp.canEVR());
-	nextAccessSlotHs(time, 1, isHS() ? 0 : waitHmmv, checkCache(true, Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+	nextAccessSlotHs(time, 1, isHS() ? 0 : waitHmmv, checkCache(true, (Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())) | vram.cmdWriteWindow.getBankBits()));
 	calcFinishTime(tmpNX, tmpNY, isHS() ? 1 : (1 + waitHmmv));
 }
 
@@ -2035,7 +2035,7 @@ void VDPCmdEngine::executeHmmvHs(EmuTime limit)
 				break;
 			}
 		}
-		calculator.nextHs(1, isHS() ? 0 : waitHmmv, checkCache(true, Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+		calculator.nextHs(1, isHS() ? 0 : waitHmmv, checkCache(true, (Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())) | vram.cmdWriteWindow.getBankBits()));
 	}
 	engineTime = calculator.getTime();
 	calcFinishTime(tmpNX, tmpNY, isHS() ? 1 : (1 + waitHmmv));
@@ -2189,7 +2189,7 @@ void VDPCmdEngine::startHmmmHs(EmuTime time)
 	ADX = DX;
 	ANX = tmpNX;
 	bool srcExt  = getMXS(ARG, vdp.canEVR());
-	nextAccessSlotHs(time, 1, isHS() ? 0 : waitHmmm, checkCache(false, Mode::addressOf(ASX, SY, vdp.isEVR(), srcExt, vdp.isPlanar())));
+	nextAccessSlotHs(time, 1, isHS() ? 0 : waitHmmm, checkCache(false, (Mode::addressOf(ASX, SY, vdp.isEVR(), srcExt, vdp.isPlanar())) | vram.cmdReadWindow.getBankBits()));
 	calcFinishTime(tmpNX, tmpNY, isHS() ? (1 + 1) : (1 + 1 + waitHmmm + waitHmmm));
 	phase = 0;
 }
@@ -2219,7 +2219,7 @@ loop:		if (calculator.limitReached()) [[unlikely]] { phase = 0; break; }
 		} else {
 			tmpSrc = 0xFF;
 		}
-		calculator.nextHs(1, isHS() ? 0 : waitHmmm, checkCache(true, Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+		calculator.nextHs(1, isHS() ? 0 : waitHmmm, checkCache(true, (Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())) | vram.cmdWriteWindow.getBankBits()));
 		[[fallthrough]];
 	case 1: {
 		if (calculator.limitReached()) [[unlikely]] { phase = 1; break; }
@@ -2237,7 +2237,7 @@ loop:		if (calculator.limitReached()) [[unlikely]] { phase = 0; break; }
 				break;
 			}
 		}
-		calculator.nextHs(1, isHS() ? 0 : waitHmmm, checkCache(false, Mode::addressOf(ASX, SY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+		calculator.nextHs(1, isHS() ? 0 : waitHmmm, checkCache(false, (Mode::addressOf(ASX, SY, vdp.isEVR(), dstExt, vdp.isPlanar())) | vram.cmdReadWindow.getBankBits()));
 		goto loop;
 	}
 	default:
@@ -2395,7 +2395,7 @@ void VDPCmdEngine::startYmmmHs(EmuTime time)
 	ADX = DX;
 	ANX = tmpNX;
 	bool dstExt = getMXD(ARG, vdp.canEVR());
-	nextAccessSlotHs(time, 1, isHS() ? 0 : waitYmmm, checkCache(false, Mode::addressOf(ADX, SY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+	nextAccessSlotHs(time, 1, isHS() ? 0 : waitYmmm, checkCache(false, (Mode::addressOf(ADX, SY, vdp.isEVR(), dstExt, vdp.isPlanar())) | vram.cmdReadWindow.getBankBits()));
 	calcFinishTime(tmpNX, tmpNY, isHS() ? (1 + 1) : (1 + 1 + waitYmmm + waitYmmm));
 	phase = 0;
 }
@@ -2426,7 +2426,7 @@ loop:		if (calculator.limitReached()) [[unlikely]] { phase = 0; break; }
 			tmpSrc = vram.cmdReadWindow.readNP(
 			       Mode::addressOf(ADX, SY, vdp.isEVR(), dstExt, vdp.isPlanar()));
 		}
-		calculator.nextHs(1, isHS() ? 0 : waitYmmm, checkCache(true, Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+		calculator.nextHs(1, isHS() ? 0 : waitYmmm, checkCache(true, (Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())) | vram.cmdWriteWindow.getBankBits()));
 		[[fallthrough]];
 	case 1:
 		if (calculator.limitReached()) [[unlikely]] { phase = 1; break; }
@@ -2445,7 +2445,7 @@ loop:		if (calculator.limitReached()) [[unlikely]] { phase = 0; break; }
 				break;
 			}
 		}
-		calculator.nextHs(1, isHS() ? 0 : waitYmmm, checkCache(false, Mode::addressOf(ADX, SY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+		calculator.nextHs(1, isHS() ? 0 : waitYmmm, checkCache(false, (Mode::addressOf(ADX, SY, vdp.isEVR(), dstExt, vdp.isPlanar())) | vram.cmdReadWindow.getBankBits()));
 		goto loop;
 	default:
 		UNREACHABLE;
@@ -2520,7 +2520,7 @@ void VDPCmdEngine::startHmmcHs(EmuTime time)
 	// do not set 'transfer = true', see startLmmc()
 	status |= TR;
 	bool dstExt = getMXD(ARG, vdp.canEVR());
-	nextAccessSlotHs(time, 1, isHS() ? 0 : waitHmmc, checkCache(true, Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+	nextAccessSlotHs(time, 1, isHS() ? 0 : waitHmmc, checkCache(true, (Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())) | vram.cmdWriteWindow.getBankBits()));
 }
 
 template<typename Mode>
@@ -2669,7 +2669,7 @@ void VDPCmdEngine::startLfmmHs(EmuTime time)
 	ANY = tmpNY;
 	bool srcExt  = getMXS(ARG, vdp.canEVR());
 	fontWidthCount = 0;
-	nextAccessSlotHs(time, 1, isHS() ? 0 : waitLfmm, checkCache(false, ASA));
+	nextAccessSlotHs(time, 1, isHS() ? 0 : waitLfmm, checkCache(false, (ASA) | vram.cmdReadWindow.getBankBits()));
 	calcFinishTime(tmpNX, tmpNY, isHS() ? (1 + 1 + 1) : (1 + 1 + 1 + waitLfmm + waitLfmm + waitLfmm));
 	phase = 0;
 }
@@ -2695,14 +2695,14 @@ loop:	if (calculator.limitReached()) [[unlikely]] { phase = 0; break; }
 			tmpSrc = vram.cmdReadWindow.readNP(ASA++);
 			fontWidthCount = 8;
 		}
-		calculator.nextHs(1, isHS() ? 0 : waitLfmm, checkCache(false, dstAddr));
+		calculator.nextHs(1, isHS() ? 0 : waitLfmm, checkCache(false, (dstAddr) | vram.cmdWriteWindow.getBankBits()));
 		[[fallthrough]];
 	case 1:
 		if (calculator.limitReached()) [[unlikely]] { phase = 1; break; }
 		if (doPset) [[likely]] {
 			tmpDst = vram.cmdWriteWindow.readNP(dstAddr);
 		}
-		calculator.nextHs(1, isHS() ? 0 : waitLfmm, checkCache(true, dstAddr));
+		calculator.nextHs(1, isHS() ? 0 : waitLfmm, checkCache(true, (dstAddr) | vram.cmdWriteWindow.getBankBits()));
 		[[fallthrough]];
 	case 2: {
 		if (calculator.limitReached()) [[unlikely]] { phase = 2; break; }
@@ -2739,7 +2739,7 @@ loop:	if (calculator.limitReached()) [[unlikely]] { phase = 0; break; }
 		}
 		dstAddr = Mode::addressOf(ADX, ADY, vdp.isEVR(), dstExt, vdp.isPlanar());
 		if (fontWidthCount <= 0) {
-			calculator.nextHs(1, isHS() ? 0 : waitLfmm, checkCache(false, ASA));
+			calculator.nextHs(1, isHS() ? 0 : waitLfmm, checkCache(false, (ASA) | vram.cmdReadWindow.getBankBits()));
 		}
 		goto loop;
 	}
@@ -2761,6 +2761,10 @@ void VDPCmdEngine::startLfmc(EmuTime time)
 	unsigned tmpNX = clipNX_1_pixel<Mode>(DX, NX, ARG);
 	ADX = DX;
 	ANX = tmpNX;
+	// V9968 manual 8.1.6: LFMC keeps DY and NY (DY0, NY0) and advances DX
+	// to the next character, so the line position/count are kept in ADY/ANY.
+	ADY = DY;
+	ANY = clipNY_1(DY, NY, ARG, vdp.canEVR());
 	fontWidthCount = 0;
 	fontColor = COL;
 	transfer = false;
@@ -2768,7 +2772,7 @@ void VDPCmdEngine::startLfmc(EmuTime time)
 	status |= TR;
 	if (useHS()) {
 		bool dstExt  = getMXD(ARG, vdp.canEVR());
-		nextAccessSlotHs(time, 1, isHS() ? 0 : waitLfmc, checkCache(false, Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+		nextAccessSlotHs(time, 1, isHS() ? 0 : waitLfmc, checkCache(false, (Mode::addressOf(ADX, ADY, vdp.isEVR(), dstExt, vdp.isPlanar())) | vram.cmdWriteWindow.getBankBits()));
 	} else {
 		nextAccessSlot(time);
 	}
@@ -2780,13 +2784,12 @@ void VDPCmdEngine::executeLfmc(EmuTime limit)
 {
 	NY &= getYBitMask(vdp.isEVR());
 	unsigned tmpNX = clipNX_1_pixel<Mode>(DX, NX, ARG);
-	unsigned tmpNY = clipNY_1(DY, NY, ARG, vdp.canEVR());
 	int TX = (ARG & DIX) ? -1 : 1;
 	int TY = (ARG & DIY) ? -1 : 1;
 	ANX = clipNX_1_pixel<Mode>(ADX, ANX, ARG);
 	bool dstExt  = getMXD(ARG, vdp.canEVR());
 	bool doPset  = !dstExt || hasExtendedVRAM;
-	unsigned dstAddr = Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar());
+	unsigned dstAddr = Mode::addressOf(ADX, ADY, vdp.isEVR(), dstExt, vdp.isPlanar());
 	auto calculator = getSlotCalculator(limit);
 	bool vramWrite = false;
 
@@ -2820,14 +2823,19 @@ loop:	if (calculator.limitReached()) [[unlikely]] { vramWrite = false; phase = 0
 		ASX += TX; ADX += TX;
 		if (--ANX == 0) {
 			fontWidthCount = 0;
-			SY += TY; DY += TY; --NY;
+			ADY += TY;
 			ASX = SX; ADX = DX; ANX = tmpNX;
-			if (--tmpNY == 0) {
+			if (--ANY == 0) {
+				// DX advances by NX (wrapping at 9 bits), but not when
+				// the character was cut off at the X edge of the screen.
+				if (tmpNX == (NX ? NX : Mode::PIXELS_PER_LINE)) {
+					DX = (DX + TX * int(NX)) & 0x1FF;
+				}
 				commandDone(calculator.getTime());
 				break;
 			}
 		}
-		dstAddr = Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar());
+		dstAddr = Mode::addressOf(ADX, ADY, vdp.isEVR(), dstExt, vdp.isPlanar());
 		calculator.next(Delta::D1);
 		goto loop;
 	}
@@ -2837,7 +2845,7 @@ loop:	if (calculator.limitReached()) [[unlikely]] { vramWrite = false; phase = 0
 
 	if (CMD) {
 		if (useHS()) {
-			nextAccessSlotHs(limit, 1, isHS() ? 0 : waitLfmc, checkCache(vramWrite, Mode::addressOf(ADX, DY, vdp.isEVR(), dstExt, vdp.isPlanar())));
+			nextAccessSlotHs(limit, 1, isHS() ? 0 : waitLfmc, checkCache(vramWrite, (Mode::addressOf(ADX, ADY, vdp.isEVR(), dstExt, vdp.isPlanar())) | vram.cmdWriteWindow.getBankBits()));
 		} else {
 			nextAccessSlot(limit);
 		}
@@ -2957,7 +2965,7 @@ void VDPCmdEngine::startLrmmHs(EmuTime time)
 	signed x = (signed)ASX_12P8 / 256;
 	signed y = (signed)ASY_12P8 / 256;
 	if ((signed)WSX <= x && x <= (signed)WEX && (signed)WSY <= y && y <= (signed)WEY) {
-		nextAccessSlotHs(time, 1, isHS() ? 0 : waitLrmm, checkCache(false, Mode::addressOf(x, y, vdp.isEVR(), srcExt, vdp.isPlanar())));
+		nextAccessSlotHs(time, 1, isHS() ? 0 : waitLrmm, checkCache(false, (Mode::addressOf(x, y, vdp.isEVR(), srcExt, vdp.isPlanar())) | vram.cmdReadWindow.getBankBits()));
 	} else {
 		nextAccessSlotHs(time, 1, isHS() ? 0 : waitLrmm, VDPCmdCache::CachePenalty::CACHE_NONE);
 	}
@@ -2996,14 +3004,14 @@ loop:		if (calculator.limitReached()) [[unlikely]] { phase = 0; break; }
 		} else {
 		       tmpSrc = 0xFF;
 		}
-		calculator.nextHs(1, isHS() ? 0 : waitLrmm, checkCache(false, dstAddr));
+		calculator.nextHs(1, isHS() ? 0 : waitLrmm, checkCache(false, (dstAddr) | vram.cmdWriteWindow.getBankBits()));
 		[[fallthrough]];
 	case 1:
 		if (calculator.limitReached()) [[unlikely]] { phase = 1; break; }
 		if (doPset) [[likely]] {
 			tmpDst = vram.cmdWriteWindow.readNP(dstAddr);
 		}
-		calculator.nextHs(1, isHS() ? 0 : waitLrmm, checkCache(true, dstAddr));
+		calculator.nextHs(1, isHS() ? 0 : waitLrmm, checkCache(true, (dstAddr) | vram.cmdWriteWindow.getBankBits()));
 		[[fallthrough]];
 	case 2: {
 		if (calculator.limitReached()) [[unlikely]] { phase = 2; break; }
@@ -3038,7 +3046,7 @@ loop:		if (calculator.limitReached()) [[unlikely]] { phase = 0; break; }
 		x = ASX_12P8 / 256;
 		y = (ARG & XHR) ? (ASY_12P8 / 512) : (ASY_12P8 / 256);
 		if ((signed)WSX <= x && x <= (signed)WEX && (signed)WSY <= y && y <= (signed)WEY) {
-			calculator.nextHs(1, isHS() ? 0 : waitLrmm, checkCache(false, Mode::addressOf(x, y, vdp.isEVR(), srcExt, vdp.isPlanar())));
+			calculator.nextHs(1, isHS() ? 0 : waitLrmm, checkCache(false, (Mode::addressOf(x, y, vdp.isEVR(), srcExt, vdp.isPlanar())) | vram.cmdReadWindow.getBankBits()));
 		} else {
 			calculator.nextHs(1, isHS() ? 0 : waitLrmm, VDPCmdCache::CachePenalty::CACHE_NONE);
 		}
@@ -5139,6 +5147,8 @@ TraceValue VDPCmdEngine::CmdProbe::getTraceValue() const
 //            why this needs to be serialized. Maybe for savestate/replay-files
 //            it's not super useful, but it is important for reverse during a
 //            debug session.
+// version 5: V9968 extended command state and command cache
+// version 6: LFMC keeps its line in ADY/ANY instead of advancing DY/NY
 template<typename Archive>
 void VDPCmdEngine::serialize(Archive& ar, unsigned version)
 {
@@ -5224,6 +5234,14 @@ void VDPCmdEngine::serialize(Archive& ar, unsigned version)
 		lastCOL = COL;
 		lastARG = ARG;
 		lastCMD = CMD;
+	}
+
+	if constexpr (Archive::IS_LOADER) {
+		if (!ar.versionAtLeast(version, 6) && (status & CE) && (CMD >> 4) == 2) {
+			// An LFMC in progress kept its line in DY/NY.
+			ADY = DY;
+			ANY = clipNY_1(DY, NY, ARG, vdp.canEVR());
+		}
 	}
 }
 INSTANTIATE_SERIALIZE_METHODS(VDPCmdEngine);

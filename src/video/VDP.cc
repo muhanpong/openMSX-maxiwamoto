@@ -271,6 +271,10 @@ VDP::VDP(const DeviceConfig& config)
 	}
 	if (hasV58()) {
 		controlValueMasks[21] |= 0x01;
+		// V9968 VRAM banks (bit7-4 of R#28 are reserved)
+		controlValueMasks[28] = 0x0F;
+		controlValueMasks[29] = 0xFF;
+		controlValueMasks[30] = 0xFF;
 	}
 
 	if (canEVR()) {
@@ -291,7 +295,8 @@ VDP::VDP(const DeviceConfig& config)
 				"VRAM size of ", vramSize, "kB is not supported!");
 		}
 	}
-	vram = std::make_unique<VDPVRAM>(*this, vramSize * 1024, time);
+	// V9968 (with the V58 bit): 4MB = 16 banks of 256kB, see R#28-R#30
+	vram = std::make_unique<VDPVRAM>(*this, vramSize * 1024, hasV58() ? 16 : 1, time);
 
 	compatibleMemoryTiming = config.getChildDataAsInt("timing", 0) != 0;
 
@@ -462,6 +467,10 @@ void VDP::resetMasks(EmuTime time)
 	updatePatternBase(time);
 	updateSpriteAttributeBase(time);
 	updateSpritePatternBase(time);
+	if (hasV58()) {
+		updateDisplayBanks(time);
+		updateCommandBanks(time);
+	}
 	// TODO: It is not clear to me yet how bitmapWindow should be used.
 	//       Currently it always spans 128K of VRAM.
 	//vram->bitmapWindow.setMask(~(~0u << 17), ~0u << 17, time);
@@ -801,8 +810,21 @@ void VDP::scheduleHScan(EmuTime time)
 	// reset, so the match sits at a fixed distance from the display start,
 	// possibly in the top border of the next frame. If that moment lies at
 	// or after the next reset, the counter never gets there.
+	int line = (controlRegs[19] - (isILNS() ? 0 : controlRegs[23])) & 0xFF;
+	if (hasV58()) {
+		// V9968 (RTL vdp_timing_control_ssg.v, v0.99.14/15): the line
+		// match is enabled only from screen line -1 (the line before the
+		// first display line) up to screen line 233; the 8-bit compare
+		// sees line -1 as 255. Other lines never give a line interrupt.
+		if (line == 255) {
+			line = -1;
+		} else if (line > 233) {
+			horizontalScanOffset = -1000 * TICKS_PER_LINE;
+			return;
+		}
+	}
 	horizontalScanOffset = displayStart - (VDP::TICKS_HSYNC_PERIOD + VDP::TICKS_LEFT_ERASE_PERIOD)
-		+ ((controlRegs[19] - (isILNS() ? 0 : controlRegs[23])) & 0xFF) * TICKS_PER_LINE
+		+ line * TICKS_PER_LINE
 		+ getRightBorder();
 	if (horizontalScanOffset < 0) {
 		// Before this frame, so already behind us. (Possible while the
@@ -1332,6 +1354,10 @@ void VDP::executeCpuVramAccess(EmuTime time)
 		}
 	}
 
+	// V9968: CPU access bank (R#28), applied above the 18-bit address
+	// (the interleave above stays inside the bank). 0 on other VDPs.
+	addr |= (controlRegs[28] & 0x0F) << 18;
+
 	bool doAccess = [&] {
 		if (!cpuExtendedVram) [[likely]] {
 			return true;
@@ -1548,6 +1574,13 @@ void VDP::changeRegister(uint8_t reg, uint8_t val, EmuTime time)
 			return;
 		}
 	}
+	// V9968 VRAM banks: writes are ignored while LockExtReg = 1 and in
+	// compatible mode (V58 = 1).
+	if (reg == 28 || reg == 29 || reg == 30) {
+		if (!hasV58() || isLockExtReg() || isV58()) {
+			return;
+		}
+	}
 
 	// Make sure only bits that actually exist are written.
 	val &= controlValueMasks[reg];
@@ -1689,6 +1722,18 @@ void VDP::changeRegister(uint8_t reg, uint8_t val, EmuTime time)
 			bool v9968 = (val & 0x01) == 0;
 			updateChipVersion(v9968);
 			updateEVRMode(v9968, time);
+			if (!v9968) {
+				// Back to compatible mode: all VRAM banks return to 0.
+				if ((controlRegs[29] & 0x0F) != 0) {
+					renderer->updateVRAMBank(time);
+				}
+				cmdEngine->sync(time);
+				controlRegs[28] = 0;
+				controlRegs[29] = 0;
+				controlRegs[30] = 0;
+				updateDisplayBanks(time);
+				updateCommandBanks(time);
+			}
 		}
 		if (!hasV58() && hasCEIE() && ((change & 0x80) != 0x00)) {
 			updateCEIE((val & 0x80) != 0x00);	
@@ -1720,6 +1765,18 @@ void VDP::changeRegister(uint8_t reg, uint8_t val, EmuTime time)
 		break;
 	case 27:
 		renderer->updateHorizontalScrollLow(val, time);
+		break;
+	case 29:
+		// Display bank: not latched. Render up to now with the old
+		// background bank (like a R#2 write). The sprite bank is synced
+		// through the sprite windows (SpriteChecker::updateWindow).
+		if (change & 0x0F) {
+			renderer->updateVRAMBank(time);
+		}
+		break;
+	case 30:
+		// Command bank: not latched, used from this moment on.
+		cmdEngine->sync(time);
 		break;
 	}
 
@@ -1820,7 +1877,25 @@ void VDP::changeRegister(uint8_t reg, uint8_t val, EmuTime time)
 			updateNameBase(time);
 		}
 		break;
+	case 29:
+		updateDisplayBanks(time);
+		break;
+	case 30:
+		updateCommandBanks(time);
+		break;
 	}
+}
+
+void VDP::updateDisplayBanks(EmuTime time)
+{
+	auto b = getVRAMBanks();
+	vram->setDisplayBanks(b.bg, b.sprite, time);
+}
+
+void VDP::updateCommandBanks(EmuTime time)
+{
+	auto b = getVRAMBanks();
+	vram->setCommandBanks(b.src, b.dst, time);
 }
 
 void VDP::syncAtNextLine(SyncBase& type, EmuTime time) const

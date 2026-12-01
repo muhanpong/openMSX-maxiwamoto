@@ -16,7 +16,8 @@ namespace openmsx {
 // class VRAMWindow
 
 VRAMWindow::VRAMWindow(Ram& vram)
-	: data(vram.data())
+	: base(vram.data())
+	, data(base)
 	// sizeMask will be initialized shortly by the VDPVRAM class
 {
 }
@@ -95,6 +96,44 @@ void VDPVRAM::PhysicalVRAMDebuggable::write(
 }
 
 
+// class BankedVRAMDebuggable (V9968 only)
+
+VDPVRAM::BankedVRAMDebuggable::BankedVRAMDebuggable(
+		const VDP& vdp_, VDPVRAM& vram_, bool physical_)
+	: SimpleDebuggable(vdp_.getMotherBoard(),
+	                   strCat(physical_ ? "physical " : "",
+	                          vdp_.getName() == "VDP" ? "" : vdp_.getName() + " ",
+	                          "VRAM 4MB"),
+	                   physical_
+	                     ? static_string_view("V9968: all 16 VRAM banks (bank * 0x40000 + address), raw.")
+	                     : static_string_view("V9968: all 16 VRAM banks (bank * 0x40000 + address), "
+	                                          "CPU view given the current display mode."),
+	                   vram_.numBanks * 0x40000)
+	, vram(vram_), physical(physical_)
+{
+}
+
+unsigned VDPVRAM::BankedVRAMDebuggable::transform(unsigned address) const
+{
+	unsigned bank = address & ~0x3FFFFu;
+	address &= 0x3FFFF;
+	if (!physical && vram.vdp.isPlanar()) {
+		address = ((address & 0x20000) | ((address << 16) & 0x10000) | ((address >> 1) & 0x0FFFF)) & 0x3FFFF;
+	}
+	return bank | address;
+}
+
+uint8_t VDPVRAM::BankedVRAMDebuggable::read(unsigned address, EmuTime time)
+{
+	return vram.cpuRead(transform(address), time);
+}
+
+void VDPVRAM::BankedVRAMDebuggable::write(unsigned address, uint8_t value, EmuTime time)
+{
+	vram.cpuWrite(transform(address), value, time);
+}
+
+
 // class VDPVRAM
 
 static constexpr unsigned bufferSize(unsigned size)
@@ -107,12 +146,15 @@ static constexpr unsigned bufferSize(unsigned size)
 	return std::max(0x20000u, size);
 }
 
-VDPVRAM::VDPVRAM(VDP& vdp_, unsigned size, EmuTime time)
+VDPVRAM::VDPVRAM(VDP& vdp_, unsigned size, unsigned numBanks_, EmuTime time)
 	: vdp(vdp_)
-	, data(*vdp_.getDeviceConfig2().getXML(), bufferSize(size))
+	// V9968: 16 banks of 256kB each (numBanks_ == 16 implies size == 256kB)
+	, data(*vdp_.getDeviceConfig2().getXML(), bufferSize(size) * numBanks_)
 	, logicalVRAMDebug (vdp)
 	, physicalVRAMDebug(vdp, size)
 	, actualSize(size)
+	, numBanks(numBanks_)
+	, bankMask((numBanks_ - 1) << VRAMWindow::BANK_SHIFT)
 	, vrMode(vdp.getVRMode())
 	, evrMode(vdp.isEVR())
 	, cmdReadWindow(data)
@@ -125,6 +167,12 @@ VDPVRAM::VDPVRAM(VDP& vdp_, unsigned size, EmuTime time)
 	, spriteAttribTable(data)
 	, spritePatternTable(data)
 {
+	assert(numBanks == 1 || (numBanks == 16 && size == 0x40000));
+	if (numBanks > 1) {
+		bankedVRAMDebug     = std::make_unique<BankedVRAMDebuggable>(vdp, *this, false);
+		bankedPhysVRAMDebug = std::make_unique<BankedVRAMDebuggable>(vdp, *this, true);
+	}
+
 	setSizeMask(time);
 
 	// Whole VRAM is cacheable.
@@ -138,7 +186,7 @@ void VDPVRAM::clear()
 {
 	// Initialise VRAM data array.
 	data.clear(0); // fill with zeros (unless initialContent is specified)
-	if (data.size() != actualSize) {
+	if (numBanks == 1 && data.size() != actualSize) {
 		assert(data.size() > actualSize);
 		// Read from unconnected VRAM returns random data.
 		// TODO reading same location multiple times does not always
@@ -169,6 +217,30 @@ void VDPVRAM::updateSpritesEnabled(bool enabled, EmuTime time)
 	cmdEngine->sync(time);
 	renderer->updateSpritesEnabled(enabled, time);
 	spriteChecker->updateSpritesEnabled(enabled, time);
+}
+
+void VDPVRAM::setDisplayBanks(unsigned bgBank, unsigned spriteBank, EmuTime time)
+{
+	assert(bgBank < numBanks && spriteBank < numBanks);
+	// Background: everything the renderer reads. The renderer itself must
+	// already be synced to 'time' by the caller (VDP), these windows have
+	// no observer except bitmapVisibleWindow (renderer, no-op).
+	nameTable          .setBank(bgBank, time);
+	colorTable         .setBank(bgBank, time);
+	patternTable       .setBank(bgBank, time);
+	bitmapVisibleWindow.setBank(bgBank, time);
+	bitmapCacheWindow  .setBank(bgBank, time);
+	// Sprites: the observer (SpriteChecker) is synced by setBank().
+	spriteAttribTable  .setBank(spriteBank, time);
+	spritePatternTable .setBank(spriteBank, time);
+}
+
+void VDPVRAM::setCommandBanks(unsigned srcBank, unsigned dstBank, EmuTime time)
+{
+	assert(srcBank < numBanks && dstBank < numBanks);
+	// caller (VDP) syncs the command engine to 'time' first
+	cmdReadWindow .setBank(srcBank, time);
+	cmdWriteWindow.setBank(dstBank, time);
 }
 
 void VDPVRAM::setSizeMask(EmuTime time)
@@ -334,8 +406,10 @@ void VRAMWindow::serialize(Archive& ar, unsigned /*version*/)
 	}
 }
 
+// version 1: initial version
+// version 2: V9968 VRAM banks 1-15 ("bankData"); window banks from R#28-R#30
 template<typename Archive>
-void VDPVRAM::serialize(Archive& ar, unsigned /*version*/)
+void VDPVRAM::serialize(Archive& ar, unsigned version)
 {
 	if constexpr (Archive::IS_LOADER) {
 		vrMode = vdp.getVRMode();
@@ -354,6 +428,30 @@ void VDPVRAM::serialize(Archive& ar, unsigned /*version*/)
 	             "bitmapCacheWindow",   bitmapCacheWindow,
 	             "spriteAttribTable",   spriteAttribTable,
 	             "spritePatternTable",  spritePatternTable);
+
+	if (numBanks > 1) {
+		if (ar.versionAtLeast(version, 2)) {
+			ar.serialize_blob("bankData",
+				std::span{data.data() + 0x40000, (numBanks - 1) * 0x40000});
+		} else if constexpr (Archive::IS_LOADER) {
+			// old savestate: banks 1-15 did not exist
+			std::ranges::fill(std::span{data.data() + 0x40000, (numBanks - 1) * 0x40000}, 0);
+		}
+		if constexpr (Archive::IS_LOADER) {
+			// VDP registers are loaded before the VRAM (see VDP::serialize)
+			auto [cpu, bg, spr, src, dst] = vdp.getVRAMBanks();
+			(void)cpu;
+			nameTable          .loadBank(bg);
+			colorTable         .loadBank(bg);
+			patternTable       .loadBank(bg);
+			bitmapVisibleWindow.loadBank(bg);
+			bitmapCacheWindow  .loadBank(bg);
+			spriteAttribTable  .loadBank(spr);
+			spritePatternTable .loadBank(spr);
+			cmdReadWindow      .loadBank(src);
+			cmdWriteWindow     .loadBank(dst);
+		}
+	}
 }
 INSTANTIATE_SERIALIZE_METHODS(VDPVRAM);
 

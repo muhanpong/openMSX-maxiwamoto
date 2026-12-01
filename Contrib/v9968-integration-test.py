@@ -167,6 +167,38 @@ def main():
         assert lockPort()&0x80
         e.command('debug write ioports 0x9c 0')
         results.append('Register lock, pending CEI and EVR masks survive save/load')
+        # R#28 selects the CPU bank and R#30 the command banks of 4 MiB VRAM.
+        assert int(e.command('debug size {physical VRAM 4MB}'))==0x400000
+        blob('physical VRAM 4MB',0,bytes(8))
+        def cpuWrite(value):
+            e.command('debug write ioports 0x99 0;debug write ioports 0x99 0x40;'
+                      f'debug write ioports 0x98 {value}')
+        regs({0:6,14:0,28:1})
+        cpuWrite(0x77)
+        assert read('physical VRAM 4MB',0x40000,1)=='77' and read('physical VRAM 4MB',0,1)=='00'
+        regs({30:0x20,36:0,37:0,38:0,39:0,40:16,41:0,42:1,43:0,44:0x3c,45:0,46:0xc0})
+        e.advance(.02)
+        assert read('physical VRAM 4MB',0x80000,8)=='3c'*8 and read('physical VRAM 4MB',0,8)=='00'*8
+        state=out/'v9968-banks.oms';e.command('store_machine [machine] '+tcl_path(state))
+        blob('physical VRAM 4MB',0x80000,bytes(8))
+        restore(state);e.command('set pause off')
+        assert read('physical VRAM 4MB',0x80000,8)=='3c'*8
+        cpuWrite(0x55)
+        assert read('physical VRAM 4MB',0x40000,1)=='55'
+        regs({21:1})
+        assert [int(e.command(f'debug read {{VDP regs}} {r}')) for r in (28,29,30)]==[0,0,0]
+        regs({21:0})
+        results.append('VRAM banks address 4 MiB and survive save/load')
+        # The line interrupt only matches screen lines -1 to 233.
+        def lineMatch(line):
+            blob('memory',0xc160,bytes.fromhex('f3 db 99 af 32 05 c0 db 99 e6 01 28 fa 32 05 c0 18 fe'))
+            regs({0:0x16,15:1,19:line,23:0})
+            e.command('reg PC 0xc160');e.advance(.1)
+            return int(e.command('debug read memory 0xc005'))!=0
+        assert lineMatch(100) and lineMatch(233) and lineMatch(255)
+        assert not lineMatch(234) and not lineMatch(240)
+        regs({0:6,15:0})
+        results.append('Line interrupt matches only screen lines -1 to 233')
         e.command('ext HRA_V9968')
         assert int(e.command('debug size {physical V9968 VRAM}'))==262144
         results.append('External V9968 cartridge can coexist with primary VDP')

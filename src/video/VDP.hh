@@ -186,6 +186,16 @@ public:
 		return hasV58() & ((controlRegs[21] & 0x01) != 0);
 	}
 
+	/** V9968 VRAM banks (R#28-R#30): {cpu, background, sprite,
+	  * command source, command destination}. All 0 on other VDPs.
+	  */
+	struct VRAMBanks { unsigned cpu, bg, sprite, src, dst; };
+	[[nodiscard]] VRAMBanks getVRAMBanks() const {
+		return {unsigned(controlRegs[28] & 0x0F),
+		        unsigned(controlRegs[29] & 0x0F), unsigned(controlRegs[29] >> 4),
+		        unsigned(controlRegs[30] & 0x0F), unsigned(controlRegs[30] >> 4)};
+	}
+
 	[[nodiscard]] bool isV9968_Old() const {
 		return (version & VM_V9968_OLD) != 0;
 	}
@@ -1312,6 +1322,10 @@ private:
 	  * Inform the renderer and the VRAM.
 	  */
 	void updateNameBase(EmuTime time);
+
+	/** V9968: apply R#29 / R#30 to the VRAM windows. */
+	void updateDisplayBanks(EmuTime time);
+	void updateCommandBanks(EmuTime time);
 
 	/** Color base mask has changed.
 	  * Inform the renderer and the VRAM.

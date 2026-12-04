@@ -169,7 +169,7 @@ void renderSpritePatterns16(function_ref<uint8_t(unsigned)> pat, std::span<uint3
 struct SpriteBox {
 	int x, y, w, h; // box
 	int sprite;
-	uint8_t vramX, vramY;
+	uint16_t vramX, vramY; // wider for V9968 sprite mode 3
 	unsigned pattern;
 
 	[[nodiscard]] bool contains(gl::ivec2 p) const {

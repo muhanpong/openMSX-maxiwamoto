@@ -179,21 +179,21 @@ void ImGuiCharacter::paint(MSXMotherBoard* motherBoard)
 		int lines = manRows ? manualLines : vdpLines;
 		int color0 = manColor0 ? manualColor0 : vdpColor0;
 
-		VramTable patTable(vram);
+		VramTable patTable(vram, vdp->hasEVR());
 		unsigned patReg = (manPat ? (manualPatBase | (patMult(manualMode) - 1)) : vdp->getPatternTableBase()) >> 11;
 		patTable.setRegister(patReg, 11);
 
-		VramTable colTable(vram);
+		VramTable colTable(vram, vdp->hasEVR());
 		unsigned colReg = (manCol ? (manualColBase | (colMult(manualMode) - 1)) : vdp->getColorTableBase()) >> 6;
 		colTable.setRegister(colReg, 6);
 
 		auto colorTabVal = uint8_t(overrideColorValue);
 		if (overrideColorTable) {
-			colTable = VramTable(std::span(&colorTabVal, 1));
+			colTable = VramTable(std::span(&colorTabVal, 1), false);
 			colTable.setRegister(0, 0);
 		}
 
-		VramTable namTable(vram);
+		VramTable namTable(vram, vdp->hasEVR());
 		unsigned namReg = (manNam ? (manualNamBase | (namMult(manualMode) - 1)) : vdp->getNameTableBase()) >> 10;
 		namTable.setRegister(namReg, 10);
 		namTable.setIndexSize((mode == TEXT80) ? 12 : 10);
@@ -400,7 +400,7 @@ void ImGuiCharacter::paint(MSXMotherBoard* motherBoard)
 	});
 }
 
-void ImGuiCharacter::renderPatterns(int mode, std::span<const uint32_t, 16> palette,
+void ImGuiCharacter::renderPatterns(int mode, std::span<const uint32_t, 256> palette,
                                     int fgCol, int bgCol, int fgBlink, int bgBlink,
                                     VramTable& pat, VramTable& col, int lines, std::span<uint32_t> output)
 {
@@ -420,17 +420,17 @@ void ImGuiCharacter::renderPatterns(int mode, std::span<const uint32_t, 16> pale
 	case SCR1:
 		pat.setIndexSize(11);
 		col.setIndexSize(6);
-		renderGraphic1Patterns(patByte, colByte, palette, output);
+		renderGraphic1Patterns(patByte, colByte, palette.first<16>(), output);
 		break;
 	case SCR2:
 		pat.setIndexSize(13);
 		col.setIndexSize(13);
-		renderGraphic2Patterns(patByte, colByte, palette, (lines == 192) ? 3 : 4, output);
+		renderGraphic2Patterns(patByte, colByte, palette.first<16>(), (lines == 192) ? 3 : 4, output);
 		break;
 	case SCR3:
 		pat.setIndexSize(11);
 		col.setIndexSize(13); // not used?
-		renderMulticolorPatterns(patByte, palette, output);
+		renderMulticolorPatterns(patByte, palette.first<16>(), output);
 		break;
 	default:
 		output[0] = getColor(imColor::GRAY);

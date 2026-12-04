@@ -16,7 +16,8 @@ using namespace gl;
 
 namespace openmsx {
 
-static_assert(gunstick::TICKS_PER_LINE == VDP::TICKS_PER_LINE);
+// The gunstick model counts in 21 MHz ticks; the VDP counts CLK_MUL times finer.
+static_assert(gunstick::TICKS_PER_LINE * VDP::CLK_MUL == VDP::TICKS_PER_LINE);
 
 LightGunSensor::LightGunSensor(MSXMotherBoard& motherBoard_, Display& display_)
 	: motherBoard(motherBoard_)
@@ -33,8 +34,8 @@ bool LightGunSensor::senseLight(EmuTime time) const
 		if (!vdp) return false; // not expected: MSX machines have a VDP
 	}
 
-	int firstLineTicks = SDLRasterizer::getLineRenderTop(vdp->isPalTiming()) * VDP::TICKS_PER_LINE;
-	int beamPos = gunstick::beamPosition(vdp->getTicksThisFrame(time) - firstLineTicks);
+	int firstLineTicks = SDLRasterizer::getLineRenderTop(vdp->isPalTiming()) * gunstick::TICKS_PER_LINE;
+	int beamPos = gunstick::beamPosition(vdp->getTicksThisFrame(time) / VDP::CLK_MUL - firstLineTicks);
 	// Bail out early: getWorkingFrame() syncs the renderer.
 	if (!gunstick::beamNearAim(beamPos, *aim)) return false;
 

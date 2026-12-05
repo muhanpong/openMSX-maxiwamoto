@@ -1,9 +1,11 @@
 name: Build Snapshots
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - master
+      - ci-v9968-upstream
       - WIP-keyboard-stuff
   pull_request:
     branches:

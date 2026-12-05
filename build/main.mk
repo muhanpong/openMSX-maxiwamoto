@@ -356,6 +356,9 @@ ifeq ($(CXX_FAMILY),gcc)
   COMPILE_FLAGS+=-pipe
   # Enable C++23  (partially supported since gcc-11)
   COMPILE_FLAGS+=-std=c++23
+  # The V9968 access slot tables are computed at compile time; like the
+  # clang -fconstexpr-steps and MSVC /constexpr:steps above, raise the limits.
+  COMPILE_FLAGS+=-fconstexpr-ops-limit=4000000000 -fconstexpr-loop-limit=4000000
   # Stricter warning and error reporting.
   #COMPILE_FLAGS+=-Wall -Wextra -Wundef -Wno-invalid-offsetof -Wunused-macros -Wdouble-promotion -Wmissing-declarations -Wshadow -Wold-style-cast -Wzero-as-null-pointer-constant
 

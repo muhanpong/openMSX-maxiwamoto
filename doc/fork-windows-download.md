@@ -1,0 +1,110 @@
+# Windows x64 development build
+
+This is an experimental build of maxiwamoto/openMSX, not an official openMSX release.
+It includes sector-based Flash persistence, Windows ROM replacement, reload/reset,
+no-reset media refresh, and development save-state restore. The Flash format is proposed upstream and may change.
+
+This build is based on the current openMSX master. It combines V9968 and explicit
+MSX mouse capture with the Flash and media-development fixes, and uses the Makoto
+(YM2608) engine of openMSX itself. Use the complete package, including `share/`,
+when upgrading.
+
+## Mouse capture
+
+Connect an MSX mouse using the Input menu or `plug joyporta mouse` in the F10
+console. Click inside the MSX display to capture movement and hide the host
+pointer. The first click only captures. Middle-click or **Ctrl+F10** releases
+capture and shows the pointer for menus and other windows. Hovering a menu,
+status bar, or edge cannot release capture. Console, debugger break, pause,
+and loss of window focus also release it.
+
+Use Settings > Input > Capture MSX mouse on click, or
+`set auto_mouse_capture off`, to restore legacy behavior. The release shortcut
+is configurable with `bind`, for example `bind "keyb CTRL+F8" release_mouse`.
+Mouse capture works with the normal, Makoto, V9968, and combined launchers.
+
+## Makoto and V9968 launchers
+
+- **Start-openMSX-Makoto.cmd**: Panasonic FS-A1GT Turbo-R with Makoto.
+- **Start-openMSX-Makoto-V9968.cmd**: the same, with the primary VDP replaced by V9968.
+- **Start-openMSX-V9968.cmd**: V9968 Turbo-R without Makoto.
+- **Start-openMSX.cmd**: normal emulator startup; select your preferred machine.
+
+All launchers accept additional openMSX arguments, such as `-cart demo.rom`,
+and use the separate `profile/` folder. Supply your own FS-A1GT firmware in
+`profile/share/systemroms/`. These packages do not include music demo ROMs.
+Makoto needs the YM2608 rhythm sample ROM `ym2608_adpcm_rom.bin` (8 KiB) in
+`profile/share/systemroms/`; it is not included. This build uses the Makoto
+engine of openMSX itself, not the fork's earlier engine; save states with
+Makoto made by earlier fork builds may not load. FM and SSG have separate
+standard mixer volumes (`Makoto_volume` and `{Makoto SSG_volume}`).
+
+V9968 support is based on buppu3's work; basic S16 sprites are tested, not full hardware conformance.
+See V9968 details in `doc/v9968-integration.md`. A stock FS-A1GT has a V9958; the V9968
+configuration is an emulated variant. Software must enable S16 to use its increased
+per-line sprite limit.
+
+F12 retains the corrected global power-off, media reload, power-on sequence.
+A personal `profile/share/scripts/dev_hard_reset.tcl` overrides the packaged script;
+update that personal copy if you installed one previously.
+
+## Start here
+
+1. Extract the complete Windows x64 ZIP into a writable folder (Windows 10/11).
+2. Double-click **Start-openMSX.cmd**. Use this launcher every time for this copy.
+3. The launcher keeps settings, saves and screenshots in **profile/** beside the executable.
+   It does not use your normal openMSX profile. Close this copy before moving its folder.
+4. C-BIOS is included and can run compatible cartridge games. For real MSX machine
+   definitions, put your own legally obtained firmware in **profile/share/systemroms/**.
+   No commercial firmware or game ROMs are included.
+5. Load your game. For ASCII16-X Flash tests, choose the **ASCII16-X** mapper.
+   Use the game's save function, close openMSX normally, and reopen through the launcher.
+
+Back up valuable saves. Do not share this profile with older openMSX builds: they do
+not understand the experimental sparse Flash format. You can copy compatible older
+saves into this separate profile, keeping the originals. Legacy full-chip saves remain
+conservative full-chip snapshots and can still hide ROM updates; see the Flash guide.
+
+The executable is unsigned. Running openmsx.exe directly instead of the launcher uses
+openMSX's normal profile selection. Keep openmsx.exe, ogg.dll, vcruntime140.dll and share/
+together. The Visual C++ runtime DLL is included; Windows supplies the Universal CRT.
+
+## Developer shortcuts
+
+- Console **`reload_media`** (open the console with F10): refresh supported ordinary ROM/disk assets without resetting CPU/RAM.
+- **Alt+F8:** save a test point.
+- **F12:** power off, reload inserted ROM cartridges and floppy images, and power on.
+  This replaces the old Ctrl+Shift+R shortcut and the stock F12 mute action.
+  Use the audio menu or console `toggle mute` for mute.
+- **Ctrl+Shift+F7:** restore the test point using current ROM assets, preserving saved
+  RAM/VRAM and game-written Flash (ASCII16-X only). Save before asset unpacking; layouts must be compatible.
+
+Saved custom bindings take precedence. For an existing profile, run
+`bind F12 dev_hard_reset`, `unbind CTRL+SHIFT+R`, then `save_settings` in the console.
+See [hard reset details](doc/development-hard-reset.md) for scope and limits.
+
+Ordinary reset and plain off/on keep the loaded ROM snapshot. Ordinary state loading is unchanged.
+For disk translation work, use uncompressed DSK files and in-place edits. A state
+saved before reading an asset can read the updated disk when restored. Compressed
+DSK files can retain stale cached data. Mounted writable DSKs can still block
+replacement/rename; eject before those operations. Changed disks may become
+write-protected on state restore. `reload_media` alone does not refresh Flash
+contents embedded in a state.
+
+Read doc/windows-rom-replacement.md, doc/flash-persistence.md and doc/development-state-restore.md for exact behavior.
+
+## Source and verification
+
+BUILD.json records the source commit, build configuration and executable hashes.
+The release provides SHA256SUMS.txt and a matching source ZIP containing the project,
+build recipes and original dependency archives. Licenses are in doc/GPL.txt,
+doc/cbios.txt and doc/licenses/. The source ZIP is for developers; players need only
+the Windows ZIP. Downloads: https://github.com/maxiwamoto/openMSX/releases
+
+To rebuild, follow doc/manual/compile.html (MSVC v145, x64 Release). The build uses
+build/msvc/openmsx.sln and dependencies listed in build/3rdparty/3rdparty.props.
+The dependency archives can be placed in derived/3rdParty/download before running
+python build/thirdparty_download.py windows; use the upstream MSVC build instructions
+for preparation/build order. Package the resulting clean checkout with
+Contrib/package-development-windows.py --help. Supply ogg.dll and the Microsoft x64
+vcruntime140.dll from your Visual Studio VC/Redist installation.

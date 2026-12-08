@@ -35,6 +35,8 @@ register_lazy "_record_channels.tcl" {
 register_lazy "_record_chunks.tcl" {
 	record_chunks record_chunks_on_framerate_changes}
 register_lazy "_reg_log.tcl" reg_log
+register_lazy "_reload_rom.tcl" reload_rom
+register_lazy "_reload_media.tcl" reload_media
 register_lazy "_reverse.tcl" {
 	reverse_prev reverse_next goto_time_delta go_back_one_step
 	go_forward_one_step reverse_bookmarks
@@ -45,7 +47,7 @@ register_lazy "_save_debuggable.tcl" {
 	save_to_file}
 register_lazy "_save_msx_screen.tcl" save_msx_screen
 register_lazy "_savestate.tcl" {
-	savestate loadstate delete_savestate list_savestates list_savestates_raw}
+	savestate loadstate loadstate_dev delete_savestate list_savestates list_savestates_raw}
 register_lazy "_scc_toys.tcl" {
 	toggle_scc_editor toggle_psg2scc set_scc_wave toggle_scc_viewer}
 register_lazy "_shuffler.tcl" {shuffler}

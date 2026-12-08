@@ -135,6 +135,8 @@ private:
 	void iniWriteAll(ImGuiTextBuffer& buf);
 
 	void updateParts();
+	void updateMouseCapture();
+	[[nodiscard]] bool handleMouseCapture(const SDL_Event& event);
 
 private:
 	Reactor& reactor;
@@ -219,6 +221,8 @@ private:
 	// the main menu bar. When the menu bar gives up the focus, the focus
 	// goes back to this window, see paintImGui().
 	unsigned lastFocusedWindow = 0;
+	unsigned suppressedMouseButtons = 0;
+	float mouseCaptureHint = 0.0f;
 
 	EmuTime prevBoardTime = EmuTime::zero();
 	float speedDrawTimeOut = 0.0f;

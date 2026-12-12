@@ -119,6 +119,16 @@ VisibleSurface::VisibleSurface(
 	// Setup ImGui Platform/Renderer backends
 	ImGui_ImplSDL3_InitForOpenGL(window.get(), glContext);
 	ImGui_ImplOpenGL3_Init(glsl_version);
+#ifdef __ANDROID__
+	// Phone screens have a high pixel density: scale the ImGui menus and
+	// fonts with the display's content scale, or they are unreadably small.
+	if (float scale = SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(window.get()));
+	    scale > 1.0f) {
+		auto& style = ImGui::GetStyle();
+		style.ScaleAllSizes(scale);
+		style.FontScaleDpi = scale;
+	}
+#endif
 
 	// From the glew documentation:
 	//   GLEW obtains information on the supported extensions from the
@@ -603,10 +613,12 @@ void VisibleSurface::updateSwapInterval()
 void VisibleSurface::setViewPort(gl::ivec2 logicalSize, bool fullScreen)
 {
 	gl::ivec2 physicalSize = [&] {
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(__ANDROID__)
 		// On macos we set 'SDL_WINDOW_HIGH_PIXEL_DENSITY', and in that case
 		// it's required to use SDL_GetWindowSizeInPixels(), but then this
 		// 'full screen'-workaround/hack is counter-productive.
+		// On Android the window always covers the whole screen, whatever
+		// the fullscreen setting says, so always use its real size.
 		if (!fullScreen) {
 			// ??? When switching  back from full screen to windowed mode,
 			// SDL_GetWindowSizeInPixels() still returns the dimensions of the

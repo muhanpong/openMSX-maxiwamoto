@@ -32,6 +32,7 @@
 
 #include "build-info.hh"
 
+#include <iostream>
 #include <imgui.h>
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl3.h>
@@ -162,9 +163,11 @@ VisibleSurface::VisibleSurface(
 	}
 #endif
 #if OPENGL_IS_ES
-	cliComm.printInfo("GL context: ",
-		std::bit_cast<const char*>(glGetString(GL_VERSION)), " / GLSL ",
-		std::bit_cast<const char*>(glGetString(GL_SHADING_LANGUAGE_VERSION)));
+	// To the log only (stderr): as an info message it covered the top of
+	// the screen on every start.
+	std::cerr << "GL context: "
+	          << std::bit_cast<const char*>(glGetString(GL_VERSION)) << " / GLSL "
+	          << std::bit_cast<const char*>(glGetString(GL_SHADING_LANGUAGE_VERSION)) << '\n';
 #endif
 	gl::context.emplace();
 

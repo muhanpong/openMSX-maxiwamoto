@@ -788,10 +788,20 @@ bool Reactor::signalEvent(const Event& event)
 				// part of the sound processing. The Display class makes sure that it wont try
 				// to render anything to the (temporary missing) graphics resources but the
 				// main emulation should also be temporary stopped, in order to minimize CPU usage
+				// Keep these balanced: SDL sends FOCUS_GAINED when the window
+				// is created, without a FOCUS_LOST before it. Counting that one
+				// drove blockedCounter to -1, so a later 'set pause on' (one
+				// block()) no longer stopped the emulation.
 				if (e.getSdlWindowEvent().type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
-					unblock();
+					if (focusBlocked) {
+						focusBlocked = false;
+						unblock();
+					}
 				} else if (e.getSdlWindowEvent().type == SDL_EVENT_WINDOW_FOCUS_LOST) {
-					block();
+					if (!focusBlocked) {
+						focusBlocked = true;
+						block();
+					}
 				}
 			}
 #endif

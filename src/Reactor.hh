@@ -220,6 +220,7 @@ private:
 
 	int blockedCounter = 0;
 	bool paused = false;
+	bool focusBlocked = false; // Android: blocked because the window lost focus
 	bool fullyStarted = false; // all start up actions completed
 
 	/**

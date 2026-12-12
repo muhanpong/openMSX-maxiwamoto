@@ -31,8 +31,8 @@
 
 namespace openmsx {
 
-static constexpr unsigned PAGE_SIZE = 0x4000;
-static constexpr unsigned ADDRESS_SPACE = 4 * PAGE_SIZE;
+static constexpr unsigned SLOT_PAGE_SIZE = 0x4000;
+static constexpr unsigned ADDRESS_SPACE = 4 * SLOT_PAGE_SIZE;
 
 void ImGuiSlotMap::save(ImGuiTextBuffer& buf)
 {
@@ -174,7 +174,7 @@ static void getBlocks(DrawContext& ctx, int ps, int ss)
 	auto& scratch = ctx.scratch;
 	scratch.clear();
 	for (auto page : xrange(4)) {
-		auto pageBegin = PAGE_SIZE * unsigned(page);
+		auto pageBegin = SLOT_PAGE_SIZE * unsigned(page);
 		const auto* device = ctx.cpuInterface.getMSXDevice(ps, ss, page);
 		if (device == ctx.dummyDevice) continue;
 		if (const auto* multi = dynamic_cast<const MSXMultiMemDevice*>(device)) {
@@ -183,12 +183,12 @@ static void getBlocks(DrawContext& ctx, int ps, int ss)
 			auto first = scratch.size();
 			for (const auto& range : multi->getRanges()) {
 				auto begin = std::max(range.base, pageBegin);
-				auto end = std::min(range.base + range.size, pageBegin + PAGE_SIZE);
+				auto end = std::min(range.base + range.size, pageBegin + SLOT_PAGE_SIZE);
 				if (begin < end) scratch.emplace_back(begin, end, range.device);
 			}
 			std::ranges::sort(scratch.begin() + first, scratch.end(), {}, &Block::begin);
 		} else {
-			scratch.emplace_back(pageBegin, pageBegin + PAGE_SIZE, device);
+			scratch.emplace_back(pageBegin, pageBegin + SLOT_PAGE_SIZE, device);
 		}
 	}
 
@@ -414,7 +414,7 @@ static void drawSlotMap(DrawContext& ctx)
 			         ctx.textColor);
 		};
 		for (auto page : xrange(4)) {
-			auto address = PAGE_SIZE * unsigned(page);
+			auto address = SLOT_PAGE_SIZE * unsigned(page);
 			drawTick(address, tmpStrCat(hex_string<4, HexCase::upper>(address)));
 		}
 		drawTick(ADDRESS_SPACE, "FFFF"sv);

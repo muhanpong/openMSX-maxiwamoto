@@ -91,7 +91,7 @@ void EventDelay::sync(EmuTime curEmu)
 	double factor = emuDuration.toDouble() / narrow_cast<double>(realDuration);
 	EmuDuration extraDelay = EmuDuration::sec(delaySetting.getDouble());
 
-#if PLATFORM_ANDROID
+#if OPENMSX_ANDROID_KEY_RELEASE_DELAY
 	// The virtual keyboard on Android sends a key press and the
 	// corresponding key release event directly after each other, without a
 	// delay. It sends both events either when the user has finished a
@@ -115,7 +115,7 @@ void EventDelay::sync(EmuTime curEmu)
 
 	EmuTime time = curEmu + extraDelay;
 	for (auto& e : toBeScheduledEvents) {
-#if PLATFORM_ANDROID
+#if OPENMSX_ANDROID_KEY_RELEASE_DELAY
 		if (getType(e) == one_of(EventType::KEY_DOWN, EventType::KEY_UP)) {
 			const auto& keyEvent = get_event<KeyEvent>(e);
 			int maskedKeyCode = int(keyEvent.getKeyCode()) & int(Keys::K_MASK);
@@ -165,7 +165,7 @@ void EventDelay::sync(EmuTime curEmu)
 	}
 	toBeScheduledEvents.clear();
 
-#if PLATFORM_ANDROID
+#if OPENMSX_ANDROID_KEY_RELEASE_DELAY
 	append(toBeScheduledEvents, std::move(toBeRescheduledEvents));
 #endif
 }

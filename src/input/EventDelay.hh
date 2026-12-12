@@ -13,6 +13,13 @@
 #include <deque>
 #include <vector>
 
+// The old Android port delayed key releases that followed their press too
+// quickly. That code predates the current event classes and SDL3, which
+// reports key events normally, so it is off unless asked for.
+#ifndef OPENMSX_ANDROID_KEY_RELEASE_DELAY
+#define OPENMSX_ANDROID_KEY_RELEASE_DELAY 0
+#endif
+
 namespace openmsx {
 
 class Scheduler;
@@ -53,7 +60,7 @@ private:
 	std::deque<Event> scheduledEvents;
 	unsigned mouseButtons = 0;
 
-#if PLATFORM_ANDROID
+#if OPENMSX_ANDROID_KEY_RELEASE_DELAY
 	std::vector<std::pair<int, Event>> nonMatchedKeyPresses;
 #endif
 

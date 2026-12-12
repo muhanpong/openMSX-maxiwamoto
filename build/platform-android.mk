@@ -20,6 +20,9 @@ LINK_FLAGS+=-llog
 # See configure.py for LINK_MODE definition and usage
 LINK_MODE:=3RD_STA_GLES
 
+# The GL renderer is built for OpenGL ES 3.0 (see main.mk).
+OPENMSX_GLES:=true
+
 # Automatically select the cross compiler.
 ifeq ($(origin CXX),default)
 ifeq ($(OPENMSX_TARGET_CPU),arm)

@@ -38,10 +38,12 @@ def getConfiguration(name):
 		optionalComponents = set(iterComponents()) - requiredComponents
 		linkStatic = True
 	elif name == '3RD_STA_GLES':
-		# TODO: We don't have an OpenGL ES component yet.
-		requiredComponents = set((EmulationCore, ))
+		# The GL renderer, built for OpenGL ES 3.0 (OPENMSX_GLES).
+		# Laserdisc is left out: it needs Ogg/Vorbis/Theora and is rarely
+		# used on mobile.
+		requiredComponents = set((EmulationCore, GLRenderer))
 		optionalComponents = \
-			set(iterComponents()) - requiredComponents - set((GLRenderer, ))
+			set(iterComponents()) - requiredComponents - set((Laserdisc, ))
 		linkStatic = True
 	elif name == '3RD_STA_MIN':
 		requiredComponents = set((EmulationCore, ))

@@ -217,7 +217,7 @@ class TargetSystem(object):
 		compileCommand = CompileCommand.fromLine(self.compileCommandStr, cflags)
 		linkCommand = LinkCommand.fromLine(self.compileCommandStr, objectPath + ' ' + ldflags)
 
-		funcName = library.function
+		funcName = library.getFunction(self.platform)
 		headers = library.getHeaders(self.platform)
 		def takeFuncAddr():
 			# Try to include the necessary headers and get the function address.

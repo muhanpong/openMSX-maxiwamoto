@@ -5,8 +5,10 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <iterator>
 #include <numbers>
 #include <numeric>
+#include <ranges>
 #include <string_view>
 #include <utility>
 
@@ -727,9 +729,10 @@ void LiveCleaner::finalize(size_t split, bool chopped, std::deque<Event>& out)
 			auto isMatchingNoteOff = [&](const Event& o) {
 				return (o.data[0] & 0xF0) == 0x80 && o.data[1] == e.data[1];
 			};
-			if (auto match = std::ranges::find_last_if(out, isMatchingNoteOff);
-			    !match.empty()) {
-				out.erase(match.begin());
+			// (std::ranges::find_last_if is not in every standard library yet)
+			if (auto rit = std::ranges::find_if(std::views::reverse(out), isMatchingNoteOff);
+			    rit != std::views::reverse(out).end()) {
+				out.erase(std::prev(rit.base()));
 				continue;
 			}
 		}

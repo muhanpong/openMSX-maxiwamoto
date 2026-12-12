@@ -79,6 +79,10 @@ class Library(object):
 		return cls.libName
 
 	@classmethod
+	def getFunction(cls, platform): # pylint: disable-msg=W0613
+		return cls.function
+
+	@classmethod
 	def getCompileFlags(cls, platform, linkStatic, distroRoot):
 		configScript = cls.getConfigScript(platform, linkStatic, distroRoot)
 		if configScript is not None:
@@ -213,6 +217,8 @@ class GL(Library):
 	def getHeaders(cls, platform):
 		if platform == 'darwin':
 			return ('<OpenGL/gl.h>', )
+		elif platform == 'android':
+			return ('<GLES3/gl3.h>', )
 		else:
 			return ('<GL/gl.h>', )
 
@@ -238,6 +244,8 @@ class GL(Library):
 	def getLinkFlags(cls, platform, linkStatic, distroRoot):
 		if platform == 'darwin':
 			return '-framework OpenGL'
+		elif platform == 'android':
+			return '-lGLESv3 -lEGL'
 		elif platform.startswith('mingw'):
 			return '-lopengl32'
 		elif platform in ('netbsd', 'openbsd'):
@@ -250,6 +258,8 @@ class GL(Library):
 
 	@classmethod
 	def getVersion(cls, platform, linkStatic, distroRoot):
+		if platform == 'android':
+			return 'ES 3.0'
 		def execute(cmd, log):
 			versionPairs = tuple(
 				( major, minor )
@@ -274,6 +284,28 @@ class GLEW(Library):
 	header = '<GL/glew.h>'
 	function = 'glewInit'
 	dependsOn = ('GL', )
+
+	# On Android the renderer is built for OpenGL ES (OPENMSX_GLES), which
+	# needs no GLEW: probe the GLES header instead and link nothing extra.
+	@classmethod
+	def isSystemLibrary(cls, platform):
+		return platform == 'android'
+
+	@classmethod
+	def getHeaders(cls, platform):
+		if platform == 'android':
+			return ('<GLES3/gl3.h>', )
+		return super().getHeaders(platform)
+
+	@classmethod
+	def getFunction(cls, platform):
+		return 'glGenTextures' if platform == 'android' else cls.function
+
+	@classmethod
+	def getLinkFlags(cls, platform, linkStatic, distroRoot):
+		if platform == 'android':
+			return '-lGLESv3'
+		return super().getLinkFlags(platform, linkStatic, distroRoot)
 
 	@classmethod
 	def getConfigScript(cls, platform, linkStatic, distroRoot):

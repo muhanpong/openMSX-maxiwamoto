@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 import time
 from xml.sax.saxutils import escape
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,6 +30,14 @@ def prepare_msvc():
     source = source.replace(anchor, '\t\t\tMouseCaptureTestDriver mouseTest(reactor);\n' + anchor)
     (out / 'mouse-capture-main.cc').write_text(source, encoding='utf-8')
     p = lambda path: escape(str(path), {'"': '&quot;'})
+    # Use only current production inputs, not stale objects from older builds.
+    tree = ET.parse(ROOT / 'build/msvc/openmsx.vcxproj')
+    names = [Path(item.get('Include').replace('\\', '/')).stem
+             for item in tree.iter('{http://schemas.microsoft.com/developer/msbuild/2003}ClCompile')
+             if item.get('Include') and Path(item.get('Include').replace('\\', '/')).stem != 'main']
+    assert len(names) == len(set(names)), 'Ambiguous production object names'
+    objects = '\n'.join(f'    <Object Include="{p(ROOT / "derived/x64-VC-Release/build" / (name + ".obj"))}" />'
+                        for name in names)
     project = f'''<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="{p(ROOT / 'build/msvc/openmsx.vcxproj')}" />
   <PropertyGroup><TargetName>openmsx</TargetName></PropertyGroup>
@@ -36,8 +45,7 @@ def prepare_msvc():
     <ClCompile Remove="@(ClCompile)" />
     <ResourceCompile Remove="@(ResourceCompile)" />
     <ClCompile Include="{p(out / 'mouse-capture-main.cc')}" />
-    <Object Include="{p(ROOT / 'derived/x64-VC-Release/build/*.obj')}"
-            Exclude="{p(ROOT / 'derived/x64-VC-Release/build/main.obj')}" />
+{objects}
   </ItemGroup>
   <ItemDefinitionGroup>
     <Manifest><AdditionalManifestFiles>{p(ROOT / 'build/msvc/ActiveCodePageUTF8.manifest')}</AdditionalManifestFiles></Manifest>
@@ -154,14 +162,14 @@ after realtime 0.01 poll_mouse_test
         self.test(f'button 0 {button} {x} {y}')
         self.settle()
 
-    def capture(self):
+    def capture(self, relative=1, cursor=0):
         self.test('focus')
         self.settle()
         x, y = map(int, self.test('point').split())
         self.test(f'hover {x} {y}')
         self.settle()
         self.click(x=x, y=y)
-        return self.assert_state('captured', 1, 0)
+        return self.assert_state('captured', relative, cursor)
 
     def key(self, code, mods=0):
         self.test(f'key 1 {code} {mods}')
@@ -208,6 +216,47 @@ def run(exe, synthetic_focus=False, machine='C-BIOS_MSX2+', firmware=None, makot
         e.key(27)  # A submenu may have opened under the injected cursor.
         passed.append('A menu click opens the real GUI menu and never captures or reaches the MSX')
 
+        assert 'type_clipboard' in e.command('bind "mouse button2 down"')
+        # Exercise the real default binding and type_clipboard procedure without
+        # reading the host clipboard or typing into the running C-BIOS machine.
+        e.command('set saved_type_proc $default_type_proc; set paste_count 0; '
+                  'proc ::type::get_clipboard_text {} {return "capture\\npaste"}; '
+                  'proc ::capture_test_type {text} {incr ::paste_count; set ::paste_text $text}; '
+                  'set default_type_proc ::capture_test_type')
+        try:
+            e.capture()
+            e.click(2)
+            e.assert_state('released', 0, 1)
+            assert e.command('set paste_count') == '0'  # Release must not paste.
+            e.click(2)
+            e.assert_state('released', 0, 1)
+            assert e.command('set paste_count') == '1'
+            assert e.command('set paste_text') == 'capture\rpaste'
+
+            # A menu click must not paste, even with stale hover coordinates.
+            e.click(2, x=50, y=10)
+            assert e.command('set paste_count') == '1'
+            e.test('hover 50 10')
+            e.settle()
+            e.click(2)  # Actual event is on the display, despite menu hover.
+            assert e.command('set paste_count') == '2'
+
+            # Keep user bindings working instead of hardcoding type_clipboard.
+            e.command('set custom_middle 0; bind -msx "mouse button2 down" {incr ::custom_middle}')
+            e.click(2)
+            assert e.command('set custom_middle') == '1'
+            assert e.command('set paste_count') == '2'
+            e.command('set pause on')
+            e.click(2)
+            e.assert_state('released', 0, 1)
+            assert e.command('set custom_middle') == '2'
+            e.command('set pause off')
+        finally:
+            e.command('bind -msx "mouse button2 down" type_clipboard; '
+                      'set default_type_proc $saved_type_proc; '
+                      'rename ::type::get_clipboard_text {}; rename ::capture_test_type {}')
+        passed.append('Middle-click releases without pasting; released display clicks retain clipboard and custom bindings, not menu clicks')
+
         e.test('reset')
         e.test('motion 20 10 300 240')
         e.settle()
@@ -244,16 +293,38 @@ def run(exe, synthetic_focus=False, machine='C-BIOS_MSX2+', firmware=None, makot
 
         e.capture()
         e.key(1073741891, 192)  # SDL F10, KMOD_CTRL
+        e.assert_state('captured', 1, 0)
+        e.click(2)
         e.assert_state('released', 0, 1)
         e.test('motion 3 4 300 240')
         e.assert_state('released', 0, 1)
-        passed.append('Ctrl+F10 releases; movement alone does not recapture')
+        passed.append('No default Ctrl+F10 release; middle-click releases without hover recapture')
 
-        e.command('bind "keyb CTRL+F8" release_mouse')
+        e.command('bind "keyb CTRL+F8" escape_grab')
         e.capture()
         e.key(1073741889, 192)
         e.assert_state('released', 0, 1)
-        passed.append('Release shortcut is rebindable')
+        passed.append('An optional user binding can release capture through escape_grab')
+
+        e.command('unbind "keyb CTRL+F8"; unbind -layer mouse_capture "mouse button2 down"; '
+                  'bind -layer mouse_capture "keyb CTRL+F8" escape_grab')
+        e.capture()
+        # Replacing the default must actually remove middle-click release.
+        # Use a harmless global binding rather than accessing the clipboard.
+        e.command('set layer_middle 0; bind -msx "mouse button2 down" {incr ::layer_middle}')
+        e.click(2)
+        e.assert_state('captured', 1, 0)
+        assert e.command('set layer_middle') == '1'
+        e.key(1073741889, 192)
+        e.assert_state('released', 0, 1)
+        e.command('unbind -layer mouse_capture "keyb CTRL+F8"; '
+                  'bind -layer mouse_capture "mouse button2 down" escape_grab; '
+                  'bind -msx "mouse button2 down" type_clipboard')
+        for _ in range(3):
+            e.capture()
+            e.click(2)
+            e.assert_state('released', 0, 1)
+        passed.append('Capture-layer release binding is replaceable and survives repeated capture/release cycles')
 
         e.capture()
         e.key(1073741891)  # F10 opens console
@@ -281,7 +352,7 @@ def run(exe, synthetic_focus=False, machine='C-BIOS_MSX2+', firmware=None, makot
         assert e.state()['relative'] == '0'
         e.command('set auto_mouse_capture on')
         e.assert_state('released', 0, 1)
-        passed.append('Disabling automatic capture restores legacy mode; re-enabling starts released')
+        passed.append('Disabling automatic capture permits free input; re-enabling starts released')
 
         e.test('layout 1')
         e.test('statusbar 1')
@@ -327,6 +398,63 @@ def run(exe, synthetic_focus=False, machine='C-BIOS_MSX2+', firmware=None, makot
         assert e.state()['capture'] == 'disabled'
         assert e.state()['relative'] == '0'
         passed.append('Disconnecting the MSX mouse releases native capture')
+
+        assert e.command('info exists grabinput') == '0'
+        e.command('set fullscreen on')
+        e.settle(0.3)
+        assert e.state()['grab'] == '0', e.state()
+        e.command('set fullscreen off')
+        passed.append('No grabinput setting or implicit fullscreen mouse grab remains')
+
+        for device in ('arkanoidpad', 'paddle', 'trackball'):
+            e.command(f'plug joyporta {device}')
+            e.assert_state('released', 0, 1)
+            e.capture()
+            e.test('reset')
+            e.test('motion 9 5 320 240')
+            e.settle()
+            assert int(e.state()['motions']) > 0
+            e.click(2)
+            e.assert_state('released', 0, 1)
+            e.capture()
+            e.command('unplug joyporta')
+            e.settle()
+            assert e.state()['capture'] == 'disabled'
+            assert e.state()['relative'] == '0'
+            passed.append(f'{device}: relative capture, movement, middle release and unplug cleanup')
+
+        for device in ('touchpad', 'gunstick', 'terminatorlaser'):
+            e.command(f'plug joyporta {device}')
+            e.assert_state('released', 0, 1)
+            e.capture(relative=0, cursor=1)
+            assert e.state()['grab'] == '1', e.state()
+            e.test('reset')
+            e.test('motion 9 5 320 240')
+            e.settle()
+            assert int(e.state()['motions']) > 0
+            e.click(2)
+            s = e.assert_state('released', 0, 1)
+            assert s['grab'] == '0', s
+            e.capture(relative=0, cursor=1)
+            e.command('set pause on')
+            s = e.assert_state('released', 0, 1)
+            assert s['grab'] == '0', s
+            e.command('set pause off; unplug joyporta')
+            passed.append(f'{device}: absolute capture keeps cursor visible; middle-click and pause unconfine it')
+
+        e.command('plug joyporta mouse')
+        e.capture()
+        e.command('plug joyportb touchpad')
+        e.assert_state('released', 0, 1)
+        e.capture(relative=0, cursor=1)
+        e.command('unplug joyportb')
+        e.assert_state('released', 0, 1)
+        e.capture()
+        e.command('unplug joyporta')
+        e.settle()
+        s = e.state()
+        assert s['capture'] == 'disabled' and s['relative'] == s['grab'] == '0', s
+        passed.append('Absolute devices take priority; switching capture modes releases and cleans up both modes')
 
         print(json.dumps(passed, indent=2))
     finally:

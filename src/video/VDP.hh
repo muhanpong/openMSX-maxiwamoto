@@ -1775,7 +1775,9 @@ private:
 	bool lockExtReg;
 	bool compatibleMemoryTiming;	// Use V9968 timing only in HS mode;
 };
-SERIALIZE_CLASS_VERSION(VDP, 16);
+// 15: V9968 palette, 16: status flag race timestamps, 17: V9968 lock/SPS.
+// Upstream's version 15 (flag race only) cannot be told apart from ours.
+SERIALIZE_CLASS_VERSION(VDP, 17);
 
 } // namespace openmsx
 

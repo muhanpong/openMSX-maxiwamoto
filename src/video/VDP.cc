@@ -86,6 +86,8 @@ static constexpr int CPU_READ_SAMPLE_DELAY = 9 * VDP::CLK_MUL;
   * Philips NMS 8250 whose V9938 was replaced by a V9958) and a V9938 (Sony
   * HB-F700D), see https://github.com/openMSX/openMSX/issues/2244 and
   * doc/internal/vdp-status-race. */
+// The windows are in 21.48 MHz VDP cycles. This fork's VDPClock runs CLK_MUL
+// times faster (for V9968), so multiply when constructing a duration.
 struct FlagLostWindow { int before, after; };
 static constexpr FlagLostWindow F_LOST_V9958 = { 7, 14};
 static constexpr FlagLostWindow F_LOST_V9938 = {13, 15};
@@ -639,7 +641,7 @@ void VDP::execVScan(EmuTime time)
 	isDisplayArea = false;
 
 	// Vertical scanning occurs, unless S#0 was read just before.
-	if ((time - statusReg0ReadTime) >= VDPClock::duration(getFLostWindow(*this).before)) {
+	if ((time - statusReg0ReadTime) >= VDPClock::duration(getFLostWindow(*this).before * CLK_MUL)) {
 		statusReg0 |= 0x80;
 		fSetTime = time;
 		if (controlRegs[1] & 0x20) {
@@ -654,7 +656,7 @@ void VDP::execHScan(EmuTime time)
 {
 	// Horizontal scanning occurs, unless S#1 was read just before.
 	if ((controlRegs[0] & 0x10) &&
-	    ((time - statusReg1ReadTime) >= VDPClock::duration(FH_LOST.before))) {
+	    ((time - statusReg1ReadTime) >= VDPClock::duration(FH_LOST.before * CLK_MUL))) {
 		irqHorizontal.set();
 		fhSetTime = time;
 	}
@@ -1529,7 +1531,7 @@ uint8_t VDP::readStatusReg(uint8_t reg, EmuTime time)
 	}();
 	switch (reg) {
 	case 0:
-		if ((time - fSetTime) < VDPClock::duration(getFLostWindow(*this).after)) {
+		if ((time - fSetTime) < VDPClock::duration(getFLostWindow(*this).after * CLK_MUL)) {
 			ret &= ~0x80; // F was set just before this read: it's lost
 		}
 		statusReg0ReadTime = time;
@@ -1539,7 +1541,7 @@ uint8_t VDP::readStatusReg(uint8_t reg, EmuTime time)
 		break;
 	case 1:
 		if (controlRegs[0] & 0x10) { // line int enabled
-			if ((time - fhSetTime) < VDPClock::duration(FH_LOST.after)) {
+			if ((time - fhSetTime) < VDPClock::duration(FH_LOST.after * CLK_MUL)) {
 				ret &= ~0x01; // FH was set just before this read: it's lost
 			}
 			statusReg1ReadTime = time;
@@ -2813,7 +2815,9 @@ void VDP::serialize(Archive& ar, unsigned serVersion)
 		scheduleLineCountReset(getCurrentTime());
 	}
 
-	if (ar.versionAtLeast(serVersion, 15)) {
+	// Fork versions: 15 adds the V9968 palette state, 16 these timestamps
+	// (as in the maxiwamoto/openMSX releases), 17 the V9968 lock/SPS state.
+	if (ar.versionAtLeast(serVersion, 16)) {
 		ar.serialize("statusReg0ReadTime", statusReg0ReadTime,
 		             "fSetTime",           fSetTime,
 		             "statusReg1ReadTime", statusReg1ReadTime,
@@ -2841,7 +2845,7 @@ void VDP::serialize(Archive& ar, unsigned serVersion)
 		secondCpuVramReqData = cpuVramData;
 	}
 
-	if (ar.versionAtLeast(serVersion, 16)) {
+	if (ar.versionAtLeast(serVersion, 17)) {
 		ar.serialize("spsTopPlane",    spsTopPlane,
 		             "lockExtReg",     lockExtReg,
 		             "commandEndIntr", commandEndIntr);

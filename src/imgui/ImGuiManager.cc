@@ -637,6 +637,12 @@ static bool hoverMenuBar()
 
 void ImGuiManager::paintImGui(bool msxDisplayAreaFocused)
 {
+	// An app with its own menu (e.g. the mobile app) can leave out the main
+	// menu bar: OPENMSX_HIDE_MENU_BAR=1. Tools opened by command still show.
+	static const bool hideMenuBar = [] {
+		const char* e = getenv("OPENMSX_HIDE_MENU_BAR");
+		return e && *e && *e != '0';
+	}();
 	im::ScopedFont sf(fontProp);
 
 	// Apply added/removed parts. Avoids iterating over a changing vector.
@@ -689,7 +695,7 @@ void ImGuiManager::paintImGui(bool msxDisplayAreaFocused)
 				drawMenu();
 			});
 		});
-	} else {
+	} else if (!hideMenuBar) {
 		menuAlpha = [&] {
 			if (!menuFade) return 1.0f;
 			auto target = active ? 1.0f : 0.0f;

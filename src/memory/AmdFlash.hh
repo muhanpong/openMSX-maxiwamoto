@@ -495,6 +495,7 @@ namespace AmdFlashChip
 
 	// AMD AM29F010
 	static constexpr ValidatedChip AM29F010 = {{
+		.name = "AM29F010",
 		.autoSelect{.manufacturer = AMD, .device{0x20}},
 		.geometry{
 			DeviceInterface::x8, {

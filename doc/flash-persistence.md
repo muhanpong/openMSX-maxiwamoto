@@ -51,7 +51,8 @@ AmdFlash savestate version 5 remains unchanged: existing version-5 snapshots kee
 
 Developer state restore and ROM hot reload are separated into the dependent
 `codex/developer-state-restore` branch. They are not part of this persistence
-change. Ordinary savestates and reverse/replay remain supported here.
+change. This combined local package includes that dependent branch as well.
+Ordinary savestates and reverse/replay remain supported here.
 
 ## Tests
 
@@ -80,6 +81,10 @@ suppressing the analyzer rule.
 
 The Flash persistence workflow builds and runs the portable suite on Windows,
 Linux and macOS. It uses synthetic fixtures only and retains diagnostic artifacts.
+These native builds do not depend on installer packaging or Catapult downloads.
+
+The device test also covers upstream SD Mapper v1 and its AM29F010 chip identity,
+geometry and modification history across serialized restoration.
 
 The device test uses the MFR SCC+ SD's M29W640GB with a synthetic extension and no SD cards. It checks complete-image fallback when no factory ROM exists, an explicit `<flashname>` without `<sramname>`, state restoration and refreshing from a newly supplied factory ROM. A synthetic Manbow2 configuration also checks full AM29F040B images with read-only sectors and rejection of modification flags targeting protected sectors.
 

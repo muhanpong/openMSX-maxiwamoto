@@ -36,7 +36,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-latest
+          - runner: ubuntu-26.04
             os: linux
             cpu: x86_64
             flavour: super-opt
@@ -60,7 +60,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl-dev libglu1-mesa-dev libasound2-dev libxext-dev libsdl2-dev libpng-dev tcl-dev libglew-dev libsdl2-ttf-dev libvorbis-dev libtheora-dev libogg-dev libao-dev libfreetype6-dev
+          sudo apt-get install -y libgl-dev libglu1-mesa-dev libasound2-dev libxext-dev libsdl3-dev libpng-dev tcl-dev libglew-dev libsdl3-ttf-dev libvorbis-dev libtheora-dev libogg-dev libao-dev libfreetype6-dev
       - name: Set up MSBuild
         if: matrix.os == 'windows-vc'
         uses: microsoft/setup-msbuild@v3

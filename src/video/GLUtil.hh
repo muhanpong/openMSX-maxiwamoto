@@ -1,6 +1,12 @@
 #ifndef GLUTIL_HH
 #define GLUTIL_HH
 
+#ifdef OPENMSX_GLES
+// OpenGL ES 3.0 (Android, iOS, desktop GLES for testing): no GLEW, the
+// platform's GLES headers and libraries provide every function directly.
+#include <GLES3/gl3.h>
+#include <GLES2/gl2ext.h>
+#else
 // Include GLEW headers.
 #include <GL/glew.h>
 // Include OpenGL headers.
@@ -8,6 +14,7 @@
 #include <OpenGL/gl.h>
 #else
 #include <GL/gl.h>
+#endif
 #endif
 
 #include "MemBuffer.hh"
@@ -21,9 +28,15 @@
 
 // arbitrary but distinct values, (roughly) ordered according to version number
 #define OPENGL_ES_2_0 1
-#define OPENGL_2_1    2
-#define OPENGL_3_3    3
+#define OPENGL_ES_3_0 2
+#define OPENGL_2_1    3
+#define OPENGL_3_3    4
+#ifdef OPENMSX_GLES
+#define OPENGL_VERSION OPENGL_ES_3_0
+#else
 #define OPENGL_VERSION OPENGL_2_1
+#endif
+#define OPENGL_IS_ES (OPENGL_VERSION <= OPENGL_ES_3_0)
 
 namespace gl {
 

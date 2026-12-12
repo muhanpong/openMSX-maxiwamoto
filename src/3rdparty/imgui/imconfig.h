@@ -135,3 +135,8 @@ namespace ImGui
     void MyFunction(const char* name, MyMatrix44* mtx);
 }
 */
+
+// openMSX: select the OpenGL ES 3 code path of the OpenGL3 backend for GLES builds.
+#ifdef OPENMSX_GLES
+#define IMGUI_IMPL_OPENGL_ES3
+#endif

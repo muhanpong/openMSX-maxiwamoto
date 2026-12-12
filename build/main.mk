@@ -406,6 +406,13 @@ LINK_FLAGS+=$(addprefix $(LINK_FLAGS_PREFIX),$(LDFLAGS))
 COMPILE_FLAGS+=$(LIBRARY_COMPILE_FLAGS)
 LINK_FLAGS+=$(LIBRARY_LINK_FLAGS)
 
+# OpenGL ES 3.0 renderer (mobile; on the desktop for testing): set
+# OPENMSX_GLES=true. GLEW is not used then; the GLES library is linked instead.
+ifeq ($(OPENMSX_GLES),true)
+COMPILE_FLAGS+=-DOPENMSX_GLES
+LINK_FLAGS+=-lGLESv2 -lEGL
+endif
+
 
 # Build Rules
 # ===========

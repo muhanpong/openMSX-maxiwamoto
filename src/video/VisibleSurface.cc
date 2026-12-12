@@ -84,6 +84,12 @@ VisibleSurface::VisibleSurface(
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#elif OPENGL_VERSION == OPENGL_ES_3_0
+	#define VERSION_STRING "openGL ES 3.0"
+	const char* glsl_version = "#version 300 es";
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
 #elif OPENGL_VERSION == OPENGL_2_1
 	#define VERSION_STRING "openGL 2.1"
 	const char* glsl_version = "#version 120";
@@ -125,6 +131,7 @@ VisibleSurface::VisibleSurface(
 	//   exposed.
 	// The 'glewinfo' utility also sets this flag before reporting results,
 	// so I believe it would cause less confusion to do the same here.
+#if !OPENGL_IS_ES
 	glewExperimental = GL_TRUE;
 
 	// Initialise GLEW library.
@@ -143,6 +150,12 @@ VisibleSurface::VisibleSurface(
 		throw InitException(
 			"Need at least OpenGL version " VERSION_STRING);
 	}
+#endif
+#if OPENGL_IS_ES
+	cliComm.printInfo("GL context: ",
+		std::bit_cast<const char*>(glGetString(GL_VERSION)), " / GLSL ",
+		std::bit_cast<const char*>(glGetString(GL_SHADING_LANGUAGE_VERSION)));
+#endif
 	gl::context.emplace();
 
 	bool fullScreen = renderSettings.getFullScreen();

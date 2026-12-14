@@ -40,6 +40,7 @@
 #include <algorithm>
 #include <bit>
 #include <cassert>
+#include <cstdlib>
 #include <memory>
 #include <ranges>
 
@@ -107,9 +108,18 @@ VisibleSurface::VisibleSurface(
 
 	SDL_WindowFlags flags = SDL_WINDOW_OPENGL;
 	//flags |= SDL_RESIZABLE;
+	// An app that hosts openMSX (OmniMSX on the desktop) can ask for a
+	// window without the system's title bar: OPENMSX_BORDERLESS=1. It is
+	// then moved by dragging with Alt held (see dragWithAlt).
+	static const bool borderless = [] {
+		const char* e = getenv("OPENMSX_BORDERLESS");
+		return e && *e && *e != '0';
+	}();
+	if (borderless) flags |= SDL_WINDOW_BORDERLESS;
 	auto size = display.getWindowSize();
 	createSurface(size, flags);
 	WindowEvent::setMainWindowId(SDL_GetWindowID(window.get()));
+	if (borderless) SDL_SetWindowHitTest(window.get(), dragWithAlt, nullptr);
 
 	glContext = SDL_GL_CreateContext(window.get());
 	if (!glContext) {
@@ -244,6 +254,13 @@ void VisibleSurface::setWindowPosition(gl::ivec2 pos)
 {
 	if (SDL_GetWindowFlags(window.get()) & SDL_WINDOW_FULLSCREEN) return;
 	SDL_SetWindowPosition(window.get(), pos.x, pos.y);
+}
+
+// Borderless window: Alt + drag anywhere moves it (there is no title bar to
+// grab); without Alt the mouse goes to the MSX and the GUI as usual.
+SDL_HitTestResult VisibleSurface::dragWithAlt(SDL_Window* /*win*/, const SDL_Point* /*area*/, void* /*data*/)
+{
+	return (SDL_GetModState() & SDL_KMOD_ALT) ? SDL_HITTEST_DRAGGABLE : SDL_HITTEST_NORMAL;
 }
 
 // TODO: The video subsystem is not de-initialized on errors.

@@ -94,6 +94,7 @@ public:
 	void updateCursor();
 
 private:
+	static SDL_HitTestResult dragWithAlt(SDL_Window* win, const SDL_Point* area, void* data);
 	void createSurface(gl::ivec2 size, SDL_WindowFlags flags);
 	void setViewPort(gl::ivec2 logicalSize, bool fullScreen);
 

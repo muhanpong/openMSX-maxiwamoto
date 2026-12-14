@@ -47,6 +47,7 @@
 #include "Timer.hh"
 
 #include "narrow.hh"
+#include "one_of.hh"
 #include "serialize.hh"
 #include "stl.hh"
 #include "unreachable.hh"
@@ -777,6 +778,25 @@ bool Reactor::signalEvent(const Event& event)
 		},
 		[&](const WindowEvent& e) {
 			(void)e;
+#if !PLATFORM_ANDROID
+			// For an app that drives openMSX (-control) and places its own
+			// windows next to or over this one: where the window is, as
+			// '<update type="status" name="window">x y width height</update>'
+			// (screen position, size in pixels). Needs
+			// 'openmsx_update enable status'.
+			if (e.isMainWindow()) {
+				auto type = e.getSdlWindowEvent().type;
+				if (type == one_of(SDL_EVENT_WINDOW_MOVED, SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, SDL_EVENT_WINDOW_SHOWN)) {
+					if (auto* win = SDL_GetWindowFromID(WindowEvent::getMainWindowId())) {
+						int x = 0, y = 0, w = 0, h = 0;
+						SDL_GetWindowPosition(win, &x, &y);
+						SDL_GetWindowSizeInPixels(win, &w, &h);
+						getGlobalCliComm().update(CliComm::UpdateType::STATUS, "window",
+						                          strCat(x, ' ', y, ' ', w, ' ', h));
+					}
+				}
+			}
+#endif
 #if PLATFORM_ANDROID
 			if (e.isMainWindow()) {
 				// Android SDL port sends a (un)focus event when an app is put in background

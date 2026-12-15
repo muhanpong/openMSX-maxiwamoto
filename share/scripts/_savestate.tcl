@@ -2,10 +2,19 @@
 
 namespace eval savestate {
 
+proc savestate_dir {} {
+	# OPENMSX_HOME, when set, holds the user's savestates (OmniMSX keeps
+	# OPENMSX_USER_DATA elsewhere, so USER_DATA/.. is not the home).
+	if {[info exists ::env(OPENMSX_HOME)]} {
+		return [file normalize $::env(OPENMSX_HOME)/savestates]
+	}
+	return [file normalize $::env(OPENMSX_USER_DATA)/../savestates]
+}
+
 proc savestate_common {} {
 	uplevel {
 		if {$name eq ""} {set name "quicksave"}
-		set directory [file normalize $::env(OPENMSX_USER_DATA)/../savestates]
+		set directory [savestate_dir]
 		set fullname [file join $directory ${name}.oms]
 		set png [file join $directory ${name}.png]
 	}
@@ -69,7 +78,7 @@ proc loadstate_dev {{name ""}} {
 
 # helper proc to get the raw savestate info
 proc list_savestates_raw {} {
-	set directory [file normalize $::env(OPENMSX_USER_DATA)/../savestates]
+	set directory [savestate_dir]
 	set results [list]
 	foreach f [glob -tails -directory $directory -nocomplain *.oms] {
 		if       {[string range $f end-3 end] eq ".oms"} {

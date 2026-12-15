@@ -31,10 +31,10 @@ TARGET_FLAGS+=-I$(PWD)/build/android-libretro -DGLEW_NO_GLU
 LINK_FLAGS+=$(PWD)/derived/$(OPENMSX_TARGET_CPU)-android-opt-3rd/3rdparty/install/lib/libGLEW.a -lGLESv3 -lEGL
 else
 LINK_MODE:=3RD_STA_GLES
-endif
-
-# The GL renderer is built for OpenGL ES 3.0 (see main.mk).
+# The GL renderer is built for OpenGL ES 3.0 (see main.mk); not in the
+# libretro core, which has only the Software output on Android.
 OPENMSX_GLES:=true
+endif
 
 # Automatically select the cross compiler.
 ifeq ($(origin CXX),default)

@@ -242,8 +242,9 @@ class GL(Library):
 			# searched last, so it doesn't override other headers (e.g. those
 			# of the 3rd party libraries in the staticbindist).
 			return '-idirafter %s/include' % environ.get('LOCALBASE', '/usr/local')
-		elif platform == 'libounce' and distroRoot is not None:
-			# GLEW's headers, in the 3rd party install
+		elif (platform == 'libounce' or (platform == 'android' and environ.get('LIBRETRO') == 'true')) \
+				and distroRoot is not None:
+			# GLEW's headers, in the 3rd party install (the libretro core)
 			return '-isystem %s/include' % distroRoot
 		else:
 			return super().getCompileFlags(
@@ -307,25 +308,30 @@ class GLEW(Library):
 	function = 'glewInit'
 	dependsOn = ('GL', )
 
-	# On Android the renderer is built for OpenGL ES (OPENMSX_GLES), which
-	# needs no GLEW: probe the GLES header instead and link nothing extra.
+	# On Android the standalone renderer is built for OpenGL ES (OPENMSX_GLES),
+	# which needs no GLEW: probe the GLES header instead and link nothing
+	# extra. The libretro core (LIBRETRO=true) builds GLEW on Android too.
+	@staticmethod
+	def _glesAndroid(platform):
+		return platform == 'android' and environ.get('LIBRETRO') != 'true'
+
 	@classmethod
 	def isSystemLibrary(cls, platform):
-		return platform == 'android'
+		return cls._glesAndroid(platform)
 
 	@classmethod
 	def getHeaders(cls, platform):
-		if platform == 'android':
+		if cls._glesAndroid(platform):
 			return ('<GLES3/gl3.h>', )
 		return super().getHeaders(platform)
 
 	@classmethod
 	def getFunction(cls, platform):
-		return 'glGenTextures' if platform == 'android' else cls.function
+		return 'glGenTextures' if cls._glesAndroid(platform) else cls.function
 
 	@classmethod
 	def getLinkFlags(cls, platform, linkStatic, distroRoot):
-		if platform == 'android':
+		if cls._glesAndroid(platform):
 			return '-lGLESv3'
 		return super().getLinkFlags(platform, linkStatic, distroRoot)
 

@@ -10,12 +10,12 @@
 #             linked statically.
 
 from executils import captureStdout, shjoin
+from os import environ
 from msysutils import msysActive, msysPathToNative
 
 from io import open
 from os import listdir
 from os.path import isdir, isfile
-from os import environ
 
 def _get_pkg_config(distroRoot):
 	if distroRoot is None:
@@ -218,7 +218,14 @@ class GL(Library):
 		if platform == 'darwin':
 			return ('<OpenGL/gl.h>', )
 		elif platform == 'android':
+			# the libretro core uses GLEW's headers; the standalone
+			# Android build draws with GLES 3
+			if environ.get('LIBRETRO') == 'true':
+				return ('<GL/glew.h>', )
 			return ('<GLES3/gl3.h>', )
+		elif platform == 'libounce':
+			# no desktop GL headers in libounce: GLEW's (the libretro core)
+			return ('<GL/glew.h>', )
 		else:
 			return ('<GL/gl.h>', )
 
@@ -235,6 +242,9 @@ class GL(Library):
 			# searched last, so it doesn't override other headers (e.g. those
 			# of the 3rd party libraries in the staticbindist).
 			return '-idirafter %s/include' % environ.get('LOCALBASE', '/usr/local')
+		elif platform == 'libounce' and distroRoot is not None:
+			# GLEW's headers, in the 3rd party install
+			return '-isystem %s/include' % distroRoot
 		else:
 			return super().getCompileFlags(
 				platform, linkStatic, distroRoot
@@ -253,6 +263,18 @@ class GL(Library):
 		elif platform in ('freebsd', 'dragonfly'):
 			# see getCompileFlags()
 			return '-L%s/lib -lGL' % environ.get('LOCALBASE', '/usr/local')
+		elif platform == 'libounce':
+			# Switch 2: the frontend has GL, nothing to link
+			return ''
+		elif platform == 'android':
+			# the libretro core: GL 1.1 entry points from Android's GLES
+			# (never called: its Android build has only the Software output)
+			return '-lGLESv3 -lEGL'
+		elif environ.get('LIBRETRO') == 'true':
+			# The libretro core: libGL would pull in GLX and X11. libOpenGL
+			# and libEGL (glvnd) dispatch to the frontend's context, and
+			# GLEW is built for EGL.
+			return '-lOpenGL -lEGL'
 		else:
 			return super().getLinkFlags(platform, linkStatic, distroRoot)
 
@@ -330,6 +352,9 @@ class GLEW(Library):
 			)
 		if platform.startswith('mingw') and linkStatic:
 			return '%s -DGLEW_STATIC' % flags
+		elif environ.get('LIBRETRO') == 'true':
+			# The libretro core has no GLU, which glew.h includes otherwise
+			return '%s -DGLEW_NO_GLU' % flags
 		else:
 			return flags
 
@@ -531,12 +556,21 @@ class TCL(Library):
 				'dynamic link flags'
 				)
 		else:
-			return cls.evalTclConfigExpr(
+			flags = cls.evalTclConfigExpr(
 				platform,
 				distroRoot,
 				'${TCL_EXEC_PREFIX}/lib/${TCL_LIB_FILE} ${TCL_LIBS}',
 				'static link flags'
 				)
+			if platform == 'libounce' and flags is not None:
+				# Switch 2: there is no libdl, and zlib is
+				# the one in the 3rd party install
+				flags = ' '.join(
+					'-L%s/lib -lz' % distroRoot if flag == '-lz' else flag
+					for flag in flags.split()
+					if flag != '-ldl'
+					)
+			return flags
 
 	@classmethod
 	def getVersion(cls, platform, linkStatic, distroRoot):

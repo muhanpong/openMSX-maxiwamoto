@@ -1,3 +1,4 @@
+from os import environ
 from io import open
 from os.path import isdir
 import re
@@ -67,8 +68,12 @@ def evalMakeExpr(expr, makeVars):
 				# This is a function argument; assume the evaluated result is
 				# never used.
 				value = '?'
-			else:
+			elif name in makeVars:
 				value = makeVars[name]
+			else:
+				# as in Make: from the environment (the Switch 2 build's
+				# OUNCE_LDFLAGS)
+				value = environ[name]
 			stack[-1].append(value)
 		else:
 			stack[-1].append(part)

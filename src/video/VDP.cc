@@ -639,6 +639,9 @@ void VDP::execVScan(EmuTime time)
 		vram->updateDisplayEnabled(false, time);
 	}
 	isDisplayArea = false;
+#ifdef OPENMSX_LIBRETRO
+	renderer->libretroDisplayEnd(time);
+#endif
 
 	// Vertical scanning occurs, unless S#0 was read just before.
 	if ((time - statusReg0ReadTime) >= VDPClock::duration(getFLostWindow(*this).before * CLK_MUL)) {

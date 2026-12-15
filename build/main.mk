@@ -93,8 +93,37 @@ COMPILE_FLAGS:=-pthread
 LDFLAGS:=
 ifneq ($(filter mingw%,$(OPENMSX_TARGET_OS)),)
 LINK_FLAGS:=-pthread
+else ifeq ($(OPENMSX_TARGET_OS),libounce)
+# no libdl: the shared-object specs of switch2vars.sh
+LINK_FLAGS:=-pthread $(OUNCE_LDFLAGS) $(OUNCE_LIBS)
 else
 LINK_FLAGS:=-pthread -ldl
+endif
+
+# The libretro core (LIBRETRO=true, with 3RDPARTY_FLAG=true): a shared library
+# that exports only retro_*, resolves its own symbols first (the frontend may
+# have its own SDL loaded) and carries its C++ runtime.
+ifeq ($(LIBRETRO),true)
+# The commit the core is built from: its version, and the check that a
+# savestate comes from the same build
+LIBRETRO_COMMIT?=$(shell git rev-parse --short=10 HEAD 2>/dev/null || echo unknown)
+COMPILE_FLAGS+=-DOPENMSX_LIBRETRO -DOPENMSX_LIBRETRO_COMMIT='"$(LIBRETRO_COMMIT)"'
+ifneq ($(filter mingw%,$(OPENMSX_TARGET_OS)),)
+# A DLL exports only what is marked dllexport (retro_*, by libretro.h), and
+# carries winpthread too
+LINK_FLAGS+=-Wl,--no-undefined -static -static-libstdc++ -static-libgcc
+else ifeq ($(OPENMSX_TARGET_OS),libounce)
+# Switch 2: libstdc++ comes with libounce, as a shared library
+COMPILE_FLAGS+=-fPIC
+LINK_FLAGS+=-Wl,--version-script=src/libretro/link.T -Wl,-Bsymbolic
+else ifeq ($(OPENMSX_TARGET_OS),darwin)
+# Two-level namespaces keep the core's symbols its own
+LINK_FLAGS+=-Wl,-exported_symbols_list,src/libretro/exports.txt -Wl,-undefined,error
+else
+COMPILE_FLAGS+=-fPIC
+LINK_FLAGS+=-Wl,--version-script=src/libretro/link.T -Wl,-Bsymbolic \
+	-Wl,--no-undefined -static-libstdc++ -static-libgcc
+endif
 endif
 # Flags that specify the target platform.
 # These should be inherited by the 3rd party libs Makefile.
@@ -227,14 +256,19 @@ else
   BINARY_FULL:=$(BINARY_PATH)/$(BINARY_FILE)
 endif
 
+ifeq ($(LIBRETRO),true)
+# libretro names a macOS core .dylib
+LIBRARY_FILE:=openmsx_libretro$(if $(filter darwin,$(OPENMSX_TARGET_OS)),.dylib,$(LIBRARYEXT))
+else
 LIBRARY_FILE:=openmsx$(LIBRARYEXT)
+endif
 LIBRARY_PATH:=$(BUILD_PATH)/lib
 LIBRARY_FULL:=$(LIBRARY_PATH)/$(LIBRARY_FILE)
 
-ifeq ($(OPENMSX_TARGET_OS),android)
-MAIN_EXECUTABLE:=$(LIBRARY_FULL)
-else
+ifeq ($(filter android,$(OPENMSX_TARGET_OS))$(filter true,$(LIBRETRO)),)
 MAIN_EXECUTABLE:=$(BINARY_FULL)
+else
+MAIN_EXECUTABLE:=$(LIBRARY_FULL)
 endif
 
 BUILDINFO_SCRIPT:=build/buildinfo2code.py
@@ -248,6 +282,13 @@ COMPONENTS_DEFS_SCRIPT:=build/components2defs.py
 COMPONENTS_HEADER:=$(BUILD_PATH)/config/components.hh
 COMPONENTS_DEFS:=$(BUILD_PATH)/config/components_defs.mk
 GENERATED_HEADERS:=$(VERSION_HEADER) $(CONFIG_HEADER) $(COMPONENTS_HEADER)
+ifeq ($(LIBRETRO),true)
+# The libretro core carries share (with C-BIOS) and writes it to its system
+# folder itself
+SHARE_SCRIPT:=build/libretro_share.py
+SHARE_HEADER:=$(BUILD_PATH)/config/libretro_share.ii
+GENERATED_HEADERS+=$(SHARE_HEADER)
+endif
 
 
 # Configuration
@@ -283,6 +324,12 @@ ifeq ($(UNITTEST),true)
 SOURCES_FULL:=$(filter-out src/main.cc,$(SOURCES_FULL))
 else
 SOURCES_FULL:=$(filter-out src/unittest/%.cc,$(SOURCES_FULL))
+endif
+
+ifeq ($(LIBRETRO),true)
+SOURCES_FULL:=$(filter-out src/main.cc,$(SOURCES_FULL))
+else
+SOURCES_FULL:=$(filter-out src/libretro/%.cc,$(SOURCES_FULL))
 endif
 
 # Apply subset to sources list.
@@ -446,6 +493,14 @@ $(CONFIG_HEADER): $(BUILDINFO_SCRIPT) \
 forceversionextraction:
 $(VERSION_HEADER): forceversionextraction
 	$(CMD)$(PYTHON) $(VERSION_SCRIPT) $@
+
+# Generate the libretro core's share data.
+ifeq ($(LIBRETRO),true)
+$(SHARE_HEADER): $(SHARE_SCRIPT) Contrib/README.cbios \
+		$(shell find share Contrib/cbios Contrib/cbios-old -type f)
+	$(CMD)mkdir -p $(@D)
+	$(CMD)$(PYTHON) $(SHARE_SCRIPT) $@
+endif
 
 # Generate components header.
 $(COMPONENTS_HEADER): $(COMPONENTS_HEADER_SCRIPT) $(PROBE_MAKE) \
@@ -657,7 +712,7 @@ run-3rdparty:
 		OPENMSX_TARGET_CPU=$(OPENMSX_TARGET_CPU) \
 		OPENMSX_TARGET_OS=$(OPENMSX_TARGET_OS) \
 		_CC="$(CC)" _CFLAGS="$(TARGET_FLAGS) $(CXXFLAGS)" \
-		_LDFLAGS="$(TARGET_FLAGS)" \
+		_LDFLAGS="$(TARGET_FLAGS) $(3RDPARTY_LDFLAGS)" \
 		CMAKE_TARGET_FLAGS="$(CMAKE_TARGET_FLAGS)" \
 		CMAKE_COMPILE_FLAGS="$(CMAKE_COMPILE_FLAGS) $(CXXFLAGS)" \
 		WINDRES=$(WINDRES) \

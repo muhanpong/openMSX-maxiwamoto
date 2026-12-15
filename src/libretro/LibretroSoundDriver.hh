@@ -1,6 +1,7 @@
 #ifndef LIBRETROSOUNDDRIVER_HH
 #define LIBRETROSOUNDDRIVER_HH
 
+#include <optional>
 #include "SoundDriver.hh"
 
 #include <cstdint>
@@ -26,6 +27,8 @@ public:
 	[[nodiscard]] unsigned getFrequency() const override;
 	[[nodiscard]] unsigned getSamples() const override;
 	void uploadBuffer(std::span<const StereoFloat> buffer) override;
+	// the frontend paces the emulation, not openMSX's RealTime
+	[[nodiscard]] std::optional<double> getQueuedDuration() const override { return {}; }
 
 	/** The driver the mixer uses at the moment, or nullptr */
 	[[nodiscard]] static LibretroSoundDriver* current();

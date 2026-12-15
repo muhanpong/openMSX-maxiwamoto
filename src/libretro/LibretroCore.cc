@@ -1688,6 +1688,7 @@ RETRO_API size_t retro_get_memory_size(unsigned /*id*/) { return 0; }
 // command between two retro_run calls (same thread) and returns its result,
 // valid until the next call. *ok is false when the command failed, the result
 // is then the error message.
+extern "C" RETRO_API const char* retro_omnimsx_command(const char* command, bool* ok);
 RETRO_API const char* retro_omnimsx_command(const char* command, bool* ok)
 {
 	static std::string result;

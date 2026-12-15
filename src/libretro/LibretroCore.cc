@@ -156,6 +156,15 @@ void setupDirectories()
 	};
 	setVariable("OPENMSX_SYSTEM_DATA", system + "/share");
 	setVariable("OPENMSX_HOME", saves);
+	// OmniMSX keeps openMSX's settings (OPENMSX_USER_DATA) apart from the
+	// user folder (OPENMSX_HOME: share/systemroms, share/software, savestates)
+	// on every platform; its frontend names both
+	if (const char* home = getenv("OMNIMSX_OPENMSX_HOME"); home && *home) {
+		setVariable("OPENMSX_HOME", home);
+	}
+	if (const char* data = getenv("OMNIMSX_OPENMSX_USER_DATA"); data && *data) {
+		setVariable("OPENMSX_USER_DATA", data);
+	}
 	try {
 		if (int written = installShare(system + "/share")) {
 			log(RETRO_LOG_INFO, "%d files of share written to %s/share\n", written, system.c_str());

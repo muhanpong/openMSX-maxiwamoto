@@ -133,6 +133,11 @@ bool Video9000::signalEvent(const Event& event)
 	int video9000id = getVideoSource();
 
 	assert(getType(event) == EventType::FINISH_FRAME);
+	// Normally paint() picks the layers on its first call; an output that
+	// takes frames without painting (the libretro core's Software output)
+	// never calls it, and both layers would wait for that forever and
+	// render nothing. So pick them here too.
+	if (!activeLayer && vdp && vdp->getPostProcessor()) recalculate();
 	const auto& ffe = get_event<FinishFrameEvent>(event);
 	if (ffe.isSkipped()) return false;
 	if (videoSourceSetting.getSource() != video9000id) return false;

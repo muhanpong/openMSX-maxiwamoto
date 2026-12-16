@@ -28,6 +28,8 @@
 #include "MSXMotherBoard.hh"
 #include "Reactor.hh"
 #include "RenderSettings.hh"
+#define SDL_MAIN_HANDLED
+#include <SDL3/SDL_main.h>
 #include "SDLRasterizer.hh"
 #include "StateChange.hh"
 #include "StateChangeDistributor.hh"
@@ -753,6 +755,9 @@ bool startEmulator(bool useOptions)
 	try {
 		log(RETRO_LOG_INFO, "core built from %s\n", OPENMSX_LIBRETRO_COMMIT);
 		randomize();
+		// SDL's own main() never ran in a core (on Android SDL_Init
+		// refuses with "did you include SDL_main.h?" otherwise)
+		SDL_SetMainReady();
 		if (!SDL_Init(SDL_INIT_EVENTS)) {
 			log(RETRO_LOG_ERROR, "SDL_Init: %s\n", SDL_GetError());
 			return false;

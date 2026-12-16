@@ -103,6 +103,12 @@ void Mixer::reloadDriver()
 	try {
 		switch (soundDriverSetting.getEnum()) {
 		case SoundDriverType::SDL:
+#if defined(OPENMSX_LIBRETRO) && defined(__ANDROID__)
+			// SDL's Android audio needs SDLActivity's Java side, which a
+			// core does not have: the frontend plays the sound
+			driver = std::make_unique<LibretroSoundDriver>();
+			break;
+#endif
 			driver = std::make_unique<SDLSoundDriver>(
 				reactor,
 				frequencySetting.getInt(),

@@ -15,6 +15,7 @@
 #include "Display.hh"
 #include "File.hh"
 #include "FileContext.hh"
+#include "FileOperations.hh"
 #include "PostProcessor.hh"
 #include "Event.hh"
 #include "EventDistributor.hh"
@@ -67,6 +68,16 @@
 #include <span>
 #include <string>
 #include <vector>
+
+#ifdef _WIN32
+#include "utf8_checked.hh"
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
 
 using namespace openmsx;
 
@@ -161,12 +172,40 @@ void setupDirectories()
 	// OmniMSX keeps openMSX's settings (OPENMSX_USER_DATA) apart from the
 	// user folder (OPENMSX_HOME: share/systemroms, share/software, savestates)
 	// on every platform; its frontend names both
-	if (const char* home = getenv("OMNIMSX_OPENMSX_HOME"); home && *home) {
+	// The frontend may set these with SetEnvironmentVariableW (Godot does),
+	// which the C runtime's getenv() copy never sees on Windows
+	auto readVariable = [](const char* name) -> std::string {
+#ifdef _WIN32
+		std::wstring wname = utf8::utf8to16(name);
+		DWORD size = GetEnvironmentVariableW(wname.c_str(), nullptr, 0);
+		if (size == 0) return {};
+		std::wstring value(size, L'\0');
+		value.resize(GetEnvironmentVariableW(wname.c_str(), value.data(), size));
+		return utf8::utf16to8(value);
+#else
+		const char* value = getenv(name);
+		return value ? value : "";
+#endif
+	};
+	if (auto home = readVariable("OMNIMSX_OPENMSX_HOME"); !home.empty()) {
 		setVariable("OPENMSX_HOME", home);
 	}
-	if (const char* data = getenv("OMNIMSX_OPENMSX_USER_DATA"); data && *data) {
+	if (auto data = readVariable("OMNIMSX_OPENMSX_USER_DATA"); !data.empty()) {
 		setVariable("OPENMSX_USER_DATA", data);
 	}
+#ifdef __ANDROID__
+	// An app has no /tmp: openMSX unpacks .gz files (fonts, zipped
+	// media) into its temp folder
+	if (const char* tmp = getenv("TMPDIR"); !tmp || !*tmp || access(tmp, W_OK) != 0) {
+		std::string dir = saves + "/tmp";
+		try {
+			FileOperations::mkdirp(dir);
+			setVariable("TMPDIR", dir);
+		} catch (MSXException& e) {
+			log(RETRO_LOG_WARN, "no temp folder %s: %s\n", dir.c_str(), std::string(e.getMessage()).c_str());
+		}
+	}
+#endif
 	try {
 		if (int written = installShare(system + "/share")) {
 			log(RETRO_LOG_INFO, "%d files of share written to %s/share\n", written, system.c_str());
@@ -764,6 +803,9 @@ bool startEmulator(bool useOptions)
 		// dereferences a null JNIEnv. Name the app so SDL never asks.
 		SDL_SetHint(SDL_HINT_APP_NAME, "openMSX");
 		SDL_SetHint(SDL_HINT_APP_ID, "org.openmsx.libretro");
+		// SIGINT/SIGTERM belong to the frontend; SDL's handlers would also
+		// point into this library after the frontend unloads it
+		SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
 		if (!SDL_Init(SDL_INIT_EVENTS)) {
 			log(RETRO_LOG_ERROR, "SDL_Init: %s\n", SDL_GetError());
 			return false;
@@ -846,6 +888,7 @@ void startWithFallback()
 		started = startEmulator(false);
 	}
 	if (!started) {
+		SDL_Quit();
 		environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
 		return;
 	}
@@ -1489,6 +1532,7 @@ RETRO_API void retro_unload_game()
 	frameTicks = 0;
 	stateSizeMax = 0;
 	libretroClearRomCache();
+	info = {};
 	PostProcessor::libretroDropSpareGL();
 	gl::context.reset();
 	SDL_Quit();

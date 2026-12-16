@@ -758,6 +758,12 @@ bool startEmulator(bool useOptions)
 		// SDL's own main() never ran in a core (on Android SDL_Init
 		// refuses with "did you include SDL_main.h?" otherwise)
 		SDL_SetMainReady();
+		// SDL_Init asks for the app name; without one SDL takes the
+		// executable's name, on Android the package name through JNI.
+		// A core has no SDLActivity, so SDL has no JavaVM and that call
+		// dereferences a null JNIEnv. Name the app so SDL never asks.
+		SDL_SetHint(SDL_HINT_APP_NAME, "openMSX");
+		SDL_SetHint(SDL_HINT_APP_ID, "org.openmsx.libretro");
 		if (!SDL_Init(SDL_INIT_EVENTS)) {
 			log(RETRO_LOG_ERROR, "SDL_Init: %s\n", SDL_GetError());
 			return false;

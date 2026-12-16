@@ -107,9 +107,17 @@ void InputEventGenerator::poll(std::optional<int> timeoutMs)
 	// efficient blocking when the emulator is paused, waking immediately
 	// on any SDL event (mouse, keyboard, etc.) or on timeout.
 	auto getNextEvent = [&] {
+#ifdef OPENMSX_LIBRETRO
+		// A core has no window or OS events of its own: input comes from
+		// the frontend. Only take what is queued, never pump: on Android
+		// SDL's pump waits on a semaphore that only SDLActivity's Java
+		// setup creates, and with none it loops forever.
+		return SDL_PeepEvents(curr, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) > 0;
+#else
 		return timeoutMs
 			? SDL_WaitEventTimeout(curr, *std::exchange(timeoutMs, {}))
 			: SDL_PollEvent(curr);
+#endif
 	};
 
 	while (getNextEvent()) {

@@ -166,7 +166,7 @@
 
     <VDP id="VDP">
       <io base="0x98" num="5" type="O"/> <!-- No mirroring of VDP ports -->
-      <io base="0x98" num="2" type="I"/>
+      <io base="0x98" num="5" type="I"/> <!-- 98h-9Ch: V9968 status (9Ch) is read too -->
       <version>V9968</version>
       <vram>256</vram>
       <timing>0</timing> <!-- V9968 access timing. -->

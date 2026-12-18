@@ -179,6 +179,16 @@ void PixelRenderer::reInit()
 }
 
 #ifdef OPENMSX_LIBRETRO
+// Each retro_run emulates one frame of one VDP: the machine's own ("VDP").
+// A second VDP (a V9968 cartridge such as HRA!'s, or a video cartridge)
+// ends frames of its own; counting those too ended retro_run two or three
+// times per MSX frame, and the game ran at a third of its speed. Its
+// picture still goes out when it is the chosen video source.
+bool PixelRenderer::pacesLibretro()
+{
+	return vdp.getName() == "VDP" || !vdp.getMotherBoard().findDevice("VDP");
+}
+
 void PixelRenderer::resumeLoadedFrame()
 {
 	if (!resumeFrame || !rasterizer->isActive()) return;
@@ -292,7 +302,9 @@ void PixelRenderer::frameEnd(EmuTime time)
 		}
 	}
 #ifdef OPENMSX_LIBRETRO
-	libretroFrameEnd(vdp.getMotherBoard(), vdp.getTicksPerFrame());
+	if (pacesLibretro()) {
+		libretroFrameEnd(vdp.getMotherBoard(), vdp.getTicksPerFrame());
+	}
 #endif
 	if (vdp.getMotherBoard().isActive() &&
 	    !vdp.getMotherBoard().isFastForwarding()) {
@@ -311,7 +323,7 @@ void PixelRenderer::libretroDisplayEnd(EmuTime time)
 		sync(time, true);
 		rasterizer->libretroPresent(time);
 	}
-	libretroDisplayDone(vdp.getMotherBoard());
+	if (pacesLibretro()) libretroDisplayDone(vdp.getMotherBoard());
 }
 #endif
 

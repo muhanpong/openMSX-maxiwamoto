@@ -188,6 +188,9 @@ private:
 	  * Tatsuya79).
 	  */
 	bool resumeFrame = false;
+
+	/** Whether this VDP's frames pace retro_run (the machine's own VDP). */
+	[[nodiscard]] bool pacesLibretro();
 	void resumeLoadedFrame();
 #endif
 

@@ -129,6 +129,7 @@ private:
 
 	// SoundDevice
 	void generateChannels(std::span<float*> bufs, unsigned num) override;
+	[[nodiscard]] bool isSynthesisOptional() const override { return true; }
 
 	void callback(uint8_t flag) override;
 	void setStatus(uint8_t flags);

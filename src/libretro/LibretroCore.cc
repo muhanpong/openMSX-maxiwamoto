@@ -6,6 +6,7 @@
  * framebuffer. Each retro_run emulates until the VDP finishes a frame.
  */
 #include "LibretroHooks.hh"
+#include "ScopedAssign.hh"
 #include "LibretroShare.hh"
 #include "LibretroSoundDriver.hh"
 #include "LibretroVideoSystem.hh"
@@ -1313,6 +1314,11 @@ bool libretroSoftwareOutput()
 	return softwareOutput;
 }
 
+bool libretroSkipSoftwareFrame = false;
+bool libretroNoVideo = false;
+bool libretroSnapshotLoad = false;
+bool libretroReplayDrop = false;
+
 void libretroSoftwareFrame(const FrameSource& frame)
 {
 	// openMSX's 640x480 view of the frame (hi-res modes keep their pixels),
@@ -1556,6 +1562,12 @@ RETRO_API void retro_run()
 		return;
 	}
 
+	// A frontend that runs ahead doesn't look at most frames: leave those
+	// out (bit 0 of the answer: video wanted)
+	int wanted = 1;
+	if (!environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &wanted)) wanted = 1;
+	ScopedAssign noFrame(libretroNoVideo, softwareOutput && !(wanted & 1));
+
 	try {
 		// Emulate until the VDP finishes a frame. The bound keeps a
 		// machine whose VDP produces no frames from hanging the frontend.
@@ -1583,7 +1595,9 @@ RETRO_API void retro_run()
 	}
 
 	auto* video = dynamic_cast<LibretroVideoSystem*>(&reactor->getDisplay().getVideoSystem());
-	if (softwareOutput) {
+	if (libretroNoVideo) {
+		video_cb(nullptr, frameWidth, frameHeight, 0);
+	} else if (softwareOutput) {
 		// the part of the picture shown, as the GL path cuts it (y up)
 		updateFrameGeometry();
 		const unsigned w = 320 * scale;

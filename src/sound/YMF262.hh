@@ -154,6 +154,7 @@ private:
 	// SoundDevice
 	[[nodiscard]] float getAmplificationFactorImpl() const override;
 	void generateChannels(std::span<float*> bufs, unsigned num) override;
+	[[nodiscard]] bool isSynthesisOptional() const override { return true; }
 
 	void callback(uint8_t flag) override;
 

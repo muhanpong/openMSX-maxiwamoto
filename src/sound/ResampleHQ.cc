@@ -701,7 +701,7 @@ bool ResampleHQ<CHANNELS>::generateOutputImpl(
 		prepareData(emuNum);
 	}
 
-	bool notMuted = nonzeroSamples > 0;
+	bool notMuted = (nonzeroSamples > 0) && input.isOutputUsed();
 	if (notMuted) {
 		// main processing loop
 		EmuTime host1 = hostClock.getFastAdd(1);

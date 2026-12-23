@@ -62,7 +62,7 @@ SRAM::~SRAM()
 	if (schedulable && schedulable->isPendingRT()) {
 		schedulable->cancelRT();
 #ifdef OPENMSX_LIBRETRO
-		if (libretroStateLoad()) return;
+		if (libretroStateLoad() || libretroReplayDrop) return;
 #endif
 		save();
 	}
@@ -91,7 +91,7 @@ void SRAM::load(bool* loaded)
 	assert(config.getXML());
 	if (loaded) *loaded = false;
 #ifdef OPENMSX_LIBRETRO
-	if (libretroStateLoad()) return; // the state's content comes next
+	if (libretroStateLoad() || libretroSnapshotLoad) return; // the state's content comes next
 #endif
 	const auto& filename = config.getChildData("sramname");
 	try {

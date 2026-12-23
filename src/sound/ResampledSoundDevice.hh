@@ -28,6 +28,11 @@ public:
 	  */
 	bool generateInput(float* buffer, size_t num);
 
+	/** When this returns false the resampled output isn't used. The input
+	  * must still be generated, it's needed for later output samples.
+	  */
+	using SoundDevice::isOutputUsed;
+
 	[[nodiscard]] DynamicClock& getEmuClock() { return emuClock; }
 
 protected:

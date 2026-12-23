@@ -506,7 +506,7 @@ std::unique_ptr<RawFrame> PostProcessor::rotateFrames(
 	if (!glo) {
 #ifdef OPENMSX_LIBRETRO
 		// the frame as pixels, straight to the frontend
-		if (needRender()) libretroSoftwareFrame(*paintFrame);
+		if (needRender() && !libretroSkipSoftwareFrame) libretroSoftwareFrame(*paintFrame);
 #endif
 		return reuseFrame;
 	}

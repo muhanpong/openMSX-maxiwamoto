@@ -27,6 +27,11 @@
 #include "format.hh"
 #include "narrow.hh"
 #include "one_of.hh"
+#include "ScopedAssign.hh"
+
+#ifdef OPENMSX_LIBRETRO
+#include "libretro/LibretroHooks.hh"
+#endif
 
 #include <array>
 #include <cassert>
@@ -41,6 +46,13 @@ using namespace std::literals;
 
 // Time between two snapshots (in seconds)
 static constexpr double SNAPSHOT_PERIOD = 1.0;
+
+// Time between two snapshots taken during 'goto -preview' (in seconds)
+static constexpr double PREVIEW_PERIOD = 0.1;
+
+// Preview snapshots further than this from the last previewed moment are
+// dropped (in seconds)
+static constexpr double PREVIEW_RANGE = 3.0;
 
 // Max number of snapshots in a replay file
 static constexpr unsigned MAX_NOF_SNAPSHOTS = 10;
@@ -108,6 +120,7 @@ SERIALIZE_CLASS_VERSION(Replay, 4);
 void ReverseManager::ReverseHistory::swap(ReverseHistory& other) noexcept
 {
 	std::swap(chunks, other.chunks);
+	std::swap(previewChunks, other.previewChunks);
 	std::swap(events, other.events);
 }
 
@@ -115,6 +128,7 @@ void ReverseManager::ReverseHistory::clear()
 {
 	// clear() and free storage capacity
 	Chunks().swap(chunks);
+	previewChunks.clear();
 	Events().swap(events);
 }
 
@@ -169,6 +183,7 @@ void ReverseManager::stop()
 		replayIndex = 0;
 		collecting = false;
 		pendingTakeSnapshot = false;
+		inPreview = false;
 	}
 	assert(!pendingTakeSnapshot);
 	assert(!isCollecting());
@@ -254,20 +269,26 @@ void ReverseManager::debugInfo(TclObject& result) const
 	result = res;
 }
 
-static std::pair<bool, double> parseGoTo(Interpreter& interp, std::span<const TclObject> tokens)
+struct GoToArgs {
+	double time;
+	bool noVideo;
+	bool preview;
+};
+static GoToArgs parseGoTo(Interpreter& interp, std::span<const TclObject> tokens)
 {
 	bool noVideo = false;
-	std::array info = {flagArg("-novideo", noVideo)};
+	bool preview = false;
+	std::array info = {flagArg("-novideo", noVideo), flagArg("-preview", preview)};
 	auto args = parseTclArgs(interp, tokens.subspan(2), info);
 	if (args.size() != 1) throw SyntaxError();
 	double time = args[0].getDouble(interp);
-	return {noVideo, time};
+	return {.time = time, .noVideo = noVideo, .preview = preview};
 }
 
 void ReverseManager::goBack(std::span<const TclObject> tokens)
 {
 	auto& interp = motherBoard.getReactor().getInterpreter();
-	auto [noVideo, t] = parseGoTo(interp, tokens);
+	auto [t, noVideo, preview] = parseGoTo(interp, tokens);
 
 	EmuTime now = getCurrentTime();
 	EmuTime target(EmuTime::dummy());
@@ -281,16 +302,16 @@ void ReverseManager::goBack(std::span<const TclObject> tokens)
 	} else {
 		target = now + EmuDuration::sec(-t);
 	}
-	goTo(target, noVideo);
+	goTo(target, noVideo, preview);
 }
 
 void ReverseManager::goTo(std::span<const TclObject> tokens)
 {
 	auto& interp = motherBoard.getReactor().getInterpreter();
-	auto [noVideo, t] = parseGoTo(interp, tokens);
+	auto [t, noVideo, preview] = parseGoTo(interp, tokens);
 
 	EmuTime target = EmuTime::zero() + EmuDuration::sec(t);
-	goTo(target, noVideo);
+	goTo(target, noVideo, preview);
 }
 
 void ReverseManager::blockStart(std::span<const TclObject> tokens, TclObject& result)
@@ -303,14 +324,14 @@ void ReverseManager::blockStart(std::span<const TclObject> tokens, TclObject& re
 	result = time->toDouble();
 }
 
-void ReverseManager::goTo(EmuTime target, bool noVideo)
+MSXMotherBoard& ReverseManager::goTo(EmuTime target, bool noVideo, bool preview)
 {
 	if (!isCollecting()) {
 		throw CommandException(
 			"Reverse was not enabled. First execute the 'reverse "
 			"start' command to start collecting data.");
 	}
-	goTo(target, noVideo, history, true); // move in current time-line
+	return goTo(target, noVideo, preview, history, true); // move in current time-line
 }
 
 // this function is used below, but factored out, because it's already way too long
@@ -325,8 +346,8 @@ static void reportProgress(Reactor& reactor, EmuTime targetTime, float fraction)
 	reactor.getDisplay().repaint();
 }
 
-void ReverseManager::goTo(
-	EmuTime target, bool noVideo, ReverseHistory& hist,
+MSXMotherBoard& ReverseManager::goTo(
+	EmuTime target, bool noVideo, bool preview, ReverseHistory& hist,
 	bool sameTimeLine)
 {
 	auto& mixer = motherBoard.getMSXMixer();
@@ -372,7 +393,16 @@ void ReverseManager::goTo(
 		// one that's not newer (thus older or equal).
 		assert(it != begin(hist.chunks));
 		--it;
-		ReverseChunk& chunk = it->second;
+		ReverseChunk* best = &it->second;
+		if (preview) {
+			// maybe there's a closer preview snapshot
+			if (auto it2 = hist.previewChunks.upper_bound(preTarget);
+			    it2 != begin(hist.previewChunks)) {
+				--it2;
+				if (it2->first > best->time) best = &it2->second;
+			}
+		}
+		ReverseChunk& chunk = *best;
 		EmuTime snapshotTime = chunk.time;
 		assert(snapshotTime <= preTarget);
 
@@ -381,17 +411,26 @@ void ReverseManager::goTo(
 		//   - OR current time is close enough (I arbitrarily choose 1s)
 		// THEN it's cheaper to start from the current position (and
 		//      emulated forward) than to start from a snapshot
+		//      (For a preview, emulating forward is cheap compared
+		//      to creating a new machine, but not as cheap as 1s.)
 		// THOUGH only when we're currently in the same time-line
 		//   e.g. OK for a 'reverse goto' command, but not for a
 		//   'reverse loadreplay' command.
 		auto& reactor = motherBoard.getReactor();
 		EmuTime currentTime = getCurrentTime();
+		[[maybe_unused]] bool wasReplaying = isReplaying();
 		MSXMotherBoard* newBoard;
 		Reactor::Board newBoard_; // either nullptr or the same as newBoard
+		// AND not to go from a preview to the exact state.
+		// The current machine is already drawing its frames, so unlike
+		// a new one it can start less than 2 frames before the target.
+		auto closeEnough = EmuDuration::sec(preview ? 0.25 : 1.0);
 		if (sameTimeLine &&
-		    (currentTime <= preTarget) &&
+		    (preview || !inPreview) &&
+		    (currentTime <= targetTime) &&
 		    ((snapshotTime <= currentTime) ||
-		     ((preTarget - currentTime) < EmuDuration::sec(1.0)))) {
+		     (preTarget < currentTime) ||
+		     ((preTarget - currentTime) < closeEnough))) {
 			newBoard = &motherBoard; // use current board
 			// suppress messages just in case, as we're later going
 			// to fast forward to the right time
@@ -406,7 +445,12 @@ void ReverseManager::goTo(
 			newBoard->getMSXCliComm().setSuppressMessages(true);
 			MemInputArchive in(chunk.savestate,
 					   chunk.deltaBlocks);
-			in.serialize("machine", *newBoard);
+			{
+#ifdef OPENMSX_LIBRETRO
+				ScopedAssign sa(libretroSnapshotLoad, true);
+#endif
+				in.serialize("machine", *newBoard);
+			}
 
 			if (eventDelay) {
 				// Handle all events that are scheduled, but not yet
@@ -436,6 +480,15 @@ void ReverseManager::goTo(
 			stop();
 		}
 
+		// don't schedule new snapshot takings during fast forward
+		auto& newManager = newBoard->getReverseManager();
+		newManager.syncNewSnapshot.removeSyncPoint();
+		newManager.inPreview = preview;
+		if (preview) {
+			// This already goes to 'preTarget'.
+			newManager.previewForward(preTarget, target < currentTime);
+		}
+
 		// -- goto correct time within snapshot --
 		// Fast forward 2 frames before target time.
 		// If we're short on snapshots, create them at intervals that are
@@ -446,7 +499,6 @@ void ReverseManager::goTo(
 		auto startMSXTime = newBoard->getCurrentTime();
 		auto lastSnapshotTarget = startMSXTime;
 		bool everShowedProgress = false;
-		syncNewSnapshot.removeSyncPoint(); // don't schedule new snapshot takings during fast forward
 		while (true) {
 			auto currentTimeNewBoard = newBoard->getCurrentTime();
 			auto nextSnapshotTarget = std::min(
@@ -481,7 +533,7 @@ void ReverseManager::goTo(
 		// re-enable messages
 		newBoard->getMSXCliComm().setSuppressMessages(false);
 		// re-enable automatic snapshots
-		schedule(getCurrentTime());
+		newManager.schedule(newBoard->getCurrentTime());
 
 		// switch to the new MSXMotherBoard
 		//  Note: this deletes the current MSXMotherBoard and
@@ -489,12 +541,23 @@ void ReverseManager::goTo(
 		bool unmute = true;
 		if (newBoard_) {
 			unmute = false;
+#ifdef OPENMSX_LIBRETRO
+			ScopedAssign sa(libretroReplayDrop, wasReplaying);
+#endif
 			reactor.replaceBoard(motherBoard, std::move(newBoard_));
 		}
 
 		// Fast forward to actual target time with board activated.
 		// This makes sure the video output gets rendered.
-		newBoard->fastForward(targetTime, false);
+		{
+#ifdef OPENMSX_LIBRETRO
+			// retro_run draws the picture
+			ScopedAssign sa(libretroSkipSoftwareFrame, true);
+#endif
+			newBoard->getMSXMixer().setSkipSynthesis(preview);
+			newBoard->fastForward(targetTime, false);
+			newBoard->getMSXMixer().setSkipSynthesis(false);
+		}
 
 		// In case we didn't actually create a new board, don't leave
 		// the (old) board muted.
@@ -504,11 +567,44 @@ void ReverseManager::goTo(
 
 		//assert(!isCollecting()); // can't access 'this->' members anymore!
 		assert(newBoard->getReverseManager().isCollecting());
+		return *newBoard;
 	} catch (MSXException&) {
 		// Make sure mixer doesn't stay muted in case of error.
+		mixer.setSkipSynthesis(false);
 		mixer.unmute();
 		throw;
 	}
+}
+
+void ReverseManager::previewForward(EmuTime target, bool backwards)
+{
+	// The sound chips take a large part of the emulation time, and nobody
+	// hears them.
+	auto& mixer = motherBoard.getMSXMixer();
+	mixer.setSkipSynthesis(true);
+	while (getCurrentTime() < target) {
+		auto next = getCurrentTime() + EmuDuration::sec(PREVIEW_PERIOD);
+		motherBoard.fastForward(std::min(target, next), true);
+		// When going backwards, the next target is likely a bit before
+		// this one: take snapshots on the way.
+		if (auto now = getCurrentTime(); backwards && (now < target)) {
+			takePreviewSnapshot(now);
+		}
+	}
+	mixer.setSkipSynthesis(false);
+}
+
+void ReverseManager::truncateReplay()
+{
+	if (!isReplaying()) return;
+	auto* manager = this;
+	if (inPreview) {
+		// The game continues from here, so get the sound right.
+		// Note: this deletes the current ReverseManager.
+		manager = &goTo(getCurrentTime(), false, false).getReverseManager();
+		if (!manager->isReplaying()) return;
+	}
+	manager->signalStopReplay(manager->getCurrentTime());
 }
 
 void ReverseManager::transferState(MSXMotherBoard& newBoard)
@@ -751,7 +847,7 @@ void ReverseManager::loadReplay(
 	// ReverseManager/MSXMotherBoard yet
 	reRecordCount = newReverseManager.reRecordCount;
 	bool noVideo = false;
-	goTo(destination, noVideo, newHistory, false); // move to different time-line
+	goTo(destination, noVideo, false, newHistory, false); // move to different time-line
 
 	result = tmpStrCat("Loaded replay from ", filename);
 }
@@ -843,7 +939,14 @@ bool ReverseManager::signalEvent(const Event& event)
 	// machine that requested the snapshot.
 	if (pendingTakeSnapshot) {
 		pendingTakeSnapshot = false;
-		takeSnapshot(getCurrentTime());
+		if (!inPreview) {
+			history.previewChunks.clear(); // no longer needed
+			takeSnapshot(getCurrentTime());
+		} else if (!history.chunks.contains(history.getNextSeqNum(getCurrentTime()))) {
+			// Don't replace a snapshot that has the correct sound
+			// chip state.
+			takeSnapshot(getCurrentTime());
+		}
 		// schedule creation of next snapshot
 		schedule(getCurrentTime());
 	}
@@ -874,7 +977,21 @@ void ReverseManager::takeSnapshot(EmuTime time)
 	// the same moment in time).
 
 	// actually create new snapshot
-	ReverseChunk& newChunk = history.chunks[seqNum];
+	takeSnapshot(time, history.chunks[seqNum]);
+}
+
+void ReverseManager::takePreviewSnapshot(EmuTime time)
+{
+	auto& chunks = history.previewChunks;
+	auto range = EmuDuration::sec(PREVIEW_RANGE);
+	std::erase_if(chunks, [&](const auto& p) {
+		return ((p.first + range) < time) || (p.first > (time + range));
+	});
+	takeSnapshot(time, chunks[time]);
+}
+
+void ReverseManager::takeSnapshot(EmuTime time, ReverseChunk& newChunk)
+{
 	newChunk.deltaBlocks.clear();
 	MemOutputArchive out(history.lastDeltaBlocks, newChunk.deltaBlocks, true);
 	out.serialize("machine", motherBoard);
@@ -910,6 +1027,8 @@ void ReverseManager::stopReplay(EmuTime time) noexcept
 			return p.second.time > time;
 		});
 		history.chunks.erase(it, end(history.chunks));
+		history.previewChunks.erase(history.previewChunks.upper_bound(time),
+		                            history.previewChunks.end());
 		// this also means someone is changing history, record that
 		reRecordCount++;
 	}
@@ -983,10 +1102,7 @@ void ReverseManager::ReverseCmd::execute(std::span<const TclObject> tokens, TclO
 			default:
 				throw SyntaxError();
 			}},
-		"truncatereplay", [&] {
-			if (manager.isReplaying()) {
-				manager.signalStopReplay(manager.getCurrentTime());
-			}});
+		"truncatereplay", [&]{ manager.truncateReplay(); });
 }
 
 std::string ReverseManager::ReverseCmd::help(std::span<const TclObject> /*tokens*/) const
@@ -996,6 +1112,8 @@ std::string ReverseManager::ReverseCmd::help(std::span<const TclObject> /*tokens
 	       "status              show various status info on reverse\n"
 	       "goback <n>          go back <n> seconds in time\n"
 	       "goto <time>         go to an absolute moment in time\n"
+	       "    goback and goto accept '-preview': quickly show that moment, for use while searching. "
+	       "The sound chips are only correct again after a goto without this option\n"
 	       "viewonlymode <bool> switch viewonly mode on or off\n"
 	       "truncatereplay      stop replaying and remove all 'future' data\n"
 	       "savereplay [<name>] save the first snapshot and all replay data as a 'replay' (with optional name)\n"

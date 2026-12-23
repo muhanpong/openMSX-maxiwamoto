@@ -232,7 +232,8 @@ void PixelRenderer::frameStart(EmuTime time)
 		// with throttling off, where openMSX painted a frame only every
 		// 100 ms, so most of RetroArch's frames repeated an old picture
 		// (Tatsuya79: 30 fps under frame advance, and the input lag)
-		paintFrame = true;
+		// (except when the frontend doesn't want pictures now).
+		paintFrame = !libretroNoVideo;
 #endif
 	} else if (throttleManager.isThrottled()) {
 		// Note: min/maxFrameSkip control the number of skipped frames, but

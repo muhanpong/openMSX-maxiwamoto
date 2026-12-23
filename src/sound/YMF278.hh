@@ -107,6 +107,7 @@ private:
 
 	// SoundDevice
 	void generateChannels(std::span<float*> bufs, unsigned num) override;
+	[[nodiscard]] bool isSynthesisOptional() const override { return true; }
 
 	void writeRegDirect(uint8_t reg, uint8_t data, EmuTime time);
 	void updateChannelFactors(unsigned slotNum, EmuTime time);

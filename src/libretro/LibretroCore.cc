@@ -17,6 +17,9 @@
 #include "File.hh"
 #include "FileContext.hh"
 #include "FileOperations.hh"
+#include "Connector.hh"
+#include "Pluggable.hh"
+#include "PluggingController.hh"
 #include "PostProcessor.hh"
 #include "Event.hh"
 #include "EventDistributor.hh"
@@ -1037,6 +1040,8 @@ void RETRO_CALLCONV keyboardEvent(bool down, unsigned keycode, uint32_t /*charac
 // What is plugged into the MSX's two joystick ports
 constexpr unsigned DEVICE_MSX_JOYSTICK = RETRO_DEVICE_JOYPAD;
 constexpr unsigned DEVICE_CURSOR_KEYS = RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 0);
+// A Mega Drive pad on a JoyMega adapter
+constexpr unsigned DEVICE_JOYMEGA = RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1);
 constexpr unsigned DEVICE_MSX_MOUSE = RETRO_DEVICE_MOUSE;
 // Arkanoid's paddle, turned by the mouse's horizontal motion: with the MSX
 // mouse the bat jumps across the screen, in standalone too (Tatsuya79)
@@ -1052,6 +1057,7 @@ MSXMotherBoard* pluggedBoard = nullptr;
 
 struct PortState {
 	uint8_t joy = 0;      // MSX joystick bits held (JOY_UP ... JOY_BUTTONB)
+	unsigned mega = 0;    // JoyMega bits held, in the order of its keyNames
 	uint32_t keys = 0;    // keys held: padKeys, then cursorKeys
 	unsigned mouseButtons = 0;
 	int paddleRest = 0;   // the Vaus Paddle's motion not handed over yet
@@ -1085,6 +1091,20 @@ void plugPorts(MSXMotherBoard& board)
 {
 	static constexpr const char* connectors[NUM_PORTS] = {"joyporta", "joyportb"};
 	static constexpr const char* joysticks[NUM_PORTS] = {"msxjoystick1", "msxjoystick2"};
+	static constexpr const char* joyMegas[NUM_PORTS] = {"joymega1", "joymega2"};
+	// A JoyMega that came back with a snapshot stays in: plugging lets go of
+	// its buttons, also of those a replay is holding
+	std::array<bool, NUM_PORTS> stays = {};
+	for (unsigned port = 0; port < NUM_PORTS; ++port) {
+		if (portDevice[port] != DEVICE_JOYMEGA) continue;
+		auto* connector = board.getPluggingController().findConnector(connectors[port]);
+		stays[port] = connector && connector->getPlugged().getName() == joyMegas[port];
+		if (stays[port]) {
+			// what the frontend's pad holds is told anew; ignored in a replay
+			board.getStateChangeDistributor().distributeNew<JoyMegaState>(
+				board.getCurrentTime(), uint8_t(port + 1), 0u, 0xFFFu);
+		}
+	}
 	// An MSX joystick keeps its state while unplugged: let go of what it
 	// held, unless the machine is new
 	if (&board == pluggedBoard) {
@@ -1096,12 +1116,18 @@ void plugPorts(MSXMotherBoard& board)
 		}
 	}
 	// unplug everything first, so the mouse can move from one port to the other
-	for (auto* connector : connectors) runCommand(std::string("unplug ") + connector);
+	for (unsigned port = 0; port < NUM_PORTS; ++port) {
+		if (!stays[port]) runCommand(std::string("unplug ") + connectors[port]);
+	}
 	for (unsigned port = 0; port < NUM_PORTS; ++port) {
 		portState[port] = {};
+		if (stays[port]) continue;
 		switch (portDevice[port]) {
 		case DEVICE_MSX_JOYSTICK:
 			runCommand(std::string("plug ") + connectors[port] + ' ' + joysticks[port]);
+			break;
+		case DEVICE_JOYMEGA:
+			runCommand(std::string("plug ") + connectors[port] + ' ' + joyMegas[port]);
 			break;
 		case DEVICE_MSX_MOUSE:
 			runCommand(std::string("plug ") + connectors[port] + " mouse");
@@ -1165,6 +1191,33 @@ void pollJoystick(MSXMotherBoard& board, unsigned port, PortState& state)
 			board.getCurrentTime(), uint8_t(port + 1),
 			uint8_t(now & ~state.joy), uint8_t(state.joy & ~now));
 		state.joy = now;
+	}
+}
+
+/** The Mega Drive pad's buttons on the RetroPad, as Mega Drive cores have
+ * them: Y, B, A are its A, B, C and L, X, R its X, Y, Z. */
+void pollJoyMega(MSXMotherBoard& board, unsigned port, PortState& state)
+{
+	// JoyMega::keyNames: up, down, left, right, A, B, C, Start, X, Y, Z, Mode
+	static constexpr unsigned ids[12] = {
+		RETRO_DEVICE_ID_JOYPAD_UP, RETRO_DEVICE_ID_JOYPAD_DOWN,
+		RETRO_DEVICE_ID_JOYPAD_LEFT, RETRO_DEVICE_ID_JOYPAD_RIGHT,
+		RETRO_DEVICE_ID_JOYPAD_Y, RETRO_DEVICE_ID_JOYPAD_B,
+		RETRO_DEVICE_ID_JOYPAD_A, RETRO_DEVICE_ID_JOYPAD_START,
+		RETRO_DEVICE_ID_JOYPAD_L, RETRO_DEVICE_ID_JOYPAD_X,
+		RETRO_DEVICE_ID_JOYPAD_R, RETRO_DEVICE_ID_JOYPAD_SELECT,
+	};
+	unsigned now = 0;
+	for (unsigned i = 0; i < 12; ++i) {
+		bool down = i < 4 ? padDirection(port, ids[i]) : padButton(port, ids[i]);
+		if (down) now |= 1u << i;
+	}
+	if (now != state.mega) {
+		// JoyMega takes the same state change from its own bindings
+		board.getStateChangeDistributor().distributeNew<JoyMegaState>(
+			board.getCurrentTime(), uint8_t(port + 1),
+			now & ~state.mega, state.mega & ~now);
+		state.mega = now;
 	}
 }
 
@@ -1251,6 +1304,9 @@ void pollInput()
 			pollCursorKeys(port, state);
 			pollPadKeys(port, state);
 			break;
+		case DEVICE_JOYMEGA:
+			pollJoyMega(*board, port, state);
+			break;
 		case DEVICE_MSX_MOUSE:
 			pollMouse(port, state, false);
 			break;
@@ -1268,6 +1324,7 @@ void setControllerInfo()
 	static const retro_controller_description types[] = {
 		{"MSX Joystick", DEVICE_MSX_JOYSTICK},
 		{"Cursor Keys", DEVICE_CURSOR_KEYS},
+		{"JoyMega (Mega Drive pad)", DEVICE_JOYMEGA},
 		{"MSX Mouse", DEVICE_MSX_MOUSE},
 		{"Arkanoid Vaus Paddle", DEVICE_ARKANOID_PAD},
 		{"Keyboard", DEVICE_KEYBOARD},

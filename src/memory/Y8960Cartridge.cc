@@ -187,6 +187,7 @@ Y8960Cartridge::Y8960Cartridge(const DeviceConfig& config, Rom&& rom_)
 	, pcm(config, getName() + " PCM")
 	, keyclick(getName() + " keyclick", "Y8960 1-bit sound", config)
 	, mixerDebuggable(getMotherBoard(), getName())
+	, oldSoftware(config.getChildDataAsBool("oldsoftware", false))
 	, ram(config, getName() + " RAM", "Y8960 RAM", RAM_BANKS * 0x2000)
 {
 	powerUp(getCurrentTime());
@@ -448,7 +449,9 @@ void Y8960Cartridge::writeIoEnabler1(uint8_t value)
 
 void Y8960Cartridge::writeIoEnabler2(uint8_t value)
 {
-	value &= 0x97;
+	// Software from before v0.9.20 looks for the cartridge by bits 6-3 that
+	// always read 0.
+	value &= oldSoftware ? 0x87 : 0x97;
 	auto changed = value ^ ioEnabler2;
 	auto& cpu = getCPUInterface();
 	if (changed & 0x11) {
@@ -585,9 +588,9 @@ void Y8960Cartridge::writeOpm(bool port, uint8_t value, EmuTime time)
 
 void Y8960Cartridge::writePcm(bool port, uint8_t value, EmuTime time)
 {
-	bool wasMuted = pcm.isMuted();
+	bool wasMuted = isMuted();
 	pcm.writePort(port, value, time);
-	if (pcm.isMuted() != wasMuted) applyVolumes(time);
+	if (isMuted() != wasMuted) applyVolumes(time);
 }
 
 // Port 0 is port C of the PPI, port 1 its control register.
@@ -637,7 +640,7 @@ void Y8960Cartridge::applyVolume(Block block, EmuTime time)
 	static_assert(BLOCK_LEVEL.size() == size_t(Block::NUM));
 	float gain = BLOCK_LEVEL[size_t(block)] * volumeGain(mixer[MASTER]);
 	if (hasVolumeRegister(block)) gain *= volumeGain(mixer[VOLUME + unsigned(block)]);
-	if (pcm.isMuted()) gain = 0.0f;
+	if (isMuted()) gain = 0.0f;
 	switch (block) {
 	case Block::SSG:  for (auto& s : ssg) s.setSoftwareVolume(gain, time); break;
 	case Block::OPLL: opll.setSoftwareVolume(gain, time); break;
@@ -648,6 +651,12 @@ void Y8960Cartridge::applyVolume(Block block, EmuTime time)
 	case Block::KEYCLICK: keyclick.setSoftwareVolume(gain, time); break;
 	default: break;
 	}
+}
+
+// Software from before v0.9.22 doesn't know that it has to turn the sound on.
+bool Y8960Cartridge::isMuted() const
+{
+	return !oldSoftware && pcm.isMuted();
 }
 
 void Y8960Cartridge::applyVolumes(EmuTime time)

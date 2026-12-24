@@ -94,6 +94,7 @@ private:
 	void writeMixer(unsigned reg, uint8_t value, EmuTime time);
 	void applyVolume(Block block, EmuTime time);
 	void applyVolumes(EmuTime time);
+	[[nodiscard]] bool isMuted() const;
 	void applyPan(unsigned reg, EmuTime time);
 	void applyAll(EmuTime time);
 
@@ -251,6 +252,10 @@ private:
 		[[nodiscard]] uint8_t read(unsigned address) override;
 		void write(unsigned address, uint8_t value, EmuTime time) override;
 	} mixerDebuggable;
+
+	// <oldsoftware>: for software from before the cartridge's v0.9.20, leave
+	// out what it trips over: bit 4 of 7FFFh and the mute of all sound.
+	const bool oldSoftware;
 
 	Ram ram;
 	std::array<uint8_t, 4> bankReg = {0, 1, 2, 3};

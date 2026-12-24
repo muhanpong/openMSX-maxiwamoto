@@ -49,6 +49,14 @@ TEST_CASE("XMLOutputStream: simple")
 		xml.end("abc");
 		CHECK(ss.str() == "<abc>\n  <def>foobar</def>\n</abc>\n");
 	}
+	SECTION("2 nested tags, inner tag with data from a function") {
+		xml.begin("abc");
+		  xml.begin("def");
+		    xml.dataFrom([&] { ss << "foobar"; });
+		  xml.end("def");
+		xml.end("abc");
+		CHECK(ss.str() == "<abc>\n  <def>foobar</def>\n</abc>\n");
+	}
 	SECTION("2 nested tags, inner tag with attribute, no data") {
 		xml.begin("abc");
 		  xml.begin("def");

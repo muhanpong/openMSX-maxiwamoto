@@ -1,6 +1,7 @@
 #include "serialize.hh"
 
 #include "FileOperations.hh"
+#include "SaveWriter.hh"
 #include "Version.hh"
 #include "XMLElement.hh"
 #include "XMLException.hh"
@@ -201,7 +202,19 @@ XmlOutputArchive::XmlOutputArchive(zstring_view filename_)
 		// on scope-exit 'f' is closed, and 'file'
 		// uses the dup()'ed file descriptor.
 	}
+	writeHeader();
+}
 
+XmlOutputArchive::XmlOutputArchive(zstring_view filename_, InBackground)
+	: filename(filename_)
+	, job(std::make_unique<SaveJob>(std::string(filename)))
+	, writer(*this)
+{
+	writeHeader();
+}
+
+void XmlOutputArchive::writeHeader()
+{
 	static constexpr std::string_view header =
 		"<?xml version=\"1.0\" ?>\n"
 		"<!DOCTYPE openmsx-serialize SYSTEM 'openmsx-serialize.dtd'>\n";
@@ -215,9 +228,14 @@ XmlOutputArchive::XmlOutputArchive(zstring_view filename_)
 
 void XmlOutputArchive::close()
 {
-	if (!file) return; // already closed
+	if (!file && !job) return; // already closed
 
 	writer.end("serial");
+
+	if (job) {
+		SaveWriter::submit(std::move(job));
+		return;
+	}
 
 	if (gzclose(file) != Z_OK) {
 		error();
@@ -227,6 +245,7 @@ void XmlOutputArchive::close()
 
 XmlOutputArchive::~XmlOutputArchive()
 {
+	if (job) return; // not closed because of an error, drop it
 	try {
 		close();
 	} catch (...) {
@@ -236,6 +255,10 @@ XmlOutputArchive::~XmlOutputArchive()
 
 void XmlOutputArchive::write(std::span<const char> buf)
 {
+	if (job) {
+		job->addText(std::string_view(buf.data(), buf.size()));
+		return;
+	}
 	if ((gzwrite(file, buf.data(), unsigned(buf.size())) == 0) && !buf.empty()) {
 		error();
 	}
@@ -243,6 +266,10 @@ void XmlOutputArchive::write(std::span<const char> buf)
 
 void XmlOutputArchive::write1(char c)
 {
+	if (job) {
+		job->addText(std::string_view(&c, 1));
+		return;
+	}
 	if (gzputc(file, c) == -1) {
 		error();
 	}
@@ -335,17 +362,14 @@ void XmlOutputArchive::serialize_blob(
 		tmp = Base64::encode(data);
 	} else {
 		encoding = "gz-base64";
-		// TODO check for overflow?
-		auto len = data.size();
-		auto dstLen = uLongf(len + len / 1000 + 12 + 1); // worst-case
-		MemBuffer<uint8_t> buf(dstLen);
-		if (compress2(buf.data(), &dstLen,
-		              std::bit_cast<const Bytef*>(data.data()),
-		              uLong(len), 9)
-		    != Z_OK) {
-			throw MSXException("Error while compressing blob.");
+		if (job) {
+			writer.begin(tag);
+			writer.attribute("encoding", encoding);
+			writer.dataFrom([&] { job->addBlob(data); });
+			writer.end(tag);
+			return;
 		}
-		tmp = Base64::encode(buf.first(dstLen));
+		tmp = encodeSaveBlob(data);
 	}
 	writer.begin(tag);
 	writer.attribute("encoding", encoding);

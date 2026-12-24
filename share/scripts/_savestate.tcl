@@ -32,6 +32,13 @@ proc savestate {{name ""}} {
 	return $fullname
 }
 
+# In the libretro core a savestate is written in the background. This returns
+# 'writing' or 'done', or gives an error when it could not be written.
+proc savestate_status {{name ""} {wait ""}} {
+	savestate_common
+	return [store_machine_status {*}$wait $fullname]
+}
+
 proc loadstate {{name ""}} {
 	savestate_common
 	set newID [restore_machine $fullname]
@@ -78,6 +85,7 @@ proc loadstate_dev {{name ""}} {
 
 # helper proc to get the raw savestate info
 proc list_savestates_raw {} {
+	store_machine_status -wait
 	set directory [savestate_dir]
 	set results [list]
 	foreach f [glob -tails -directory $directory -nocomplain *.oms] {
@@ -123,6 +131,7 @@ proc list_savestates {args} {
 
 proc delete_savestate {{name ""}} {
 	savestate_common
+	catch {store_machine_status -wait $fullname}
 	catch {file delete -- $fullname}
 	catch {file delete -- $png}
 	return ""
@@ -160,6 +169,14 @@ See also 'savestate', 'list_savestates', 'delete_savestate'.
 }
 set_tabcompletion_proc loadstate [namespace code savestate_tab]
 
+# savestate_status
+set_help_text savestate_status \
+{savestate_status [<name> [-wait]]
+
+Is the given savestate still being written ('writing') or not ('done')? Gives an error when writing it failed. With -wait it first waits till it is written.
+}
+set_tabcompletion_proc savestate_status [namespace code savestate_tab]
+
 # list_savestates
 set_help_text list_savestates \
 {list_savestates [options]
@@ -195,6 +212,7 @@ is unchanged. Saves are restored from the snapshot, not from newer progress.
 set_tabcompletion_proc loadstate_dev [namespace code savestate_tab]
 
 namespace export savestate
+namespace export savestate_status
 namespace export loadstate
 namespace export loadstate_dev
 namespace export delete_savestate

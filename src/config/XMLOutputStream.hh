@@ -83,6 +83,7 @@ public:
 	void attribute(std::string_view name, std::string_view value);
 	void data(std::string_view value);
 	void dataRaw(std::string_view value); // if you're sure 'value' doesn't need to be escaped
+	void dataFrom(std::invocable auto next); // 'next' outputs the (non-empty) data itself
 	void end(std::string_view tag);
 
 	void with_tag(std::string_view tag, std::invocable auto next);
@@ -160,6 +161,17 @@ void XMLOutputStream<Writer>::dataRaw(std::string_view value)
 
 	writeChar('>');
 	writeString(value); // no escaping here
+	state = DATA;
+}
+
+template<typename Writer>
+void XMLOutputStream<Writer>::dataFrom(std::invocable auto next)
+{
+	ops.check(level > 0);
+	ops.check(state == CLOSE);
+
+	writeChar('>');
+	next();
 	state = DATA;
 }
 

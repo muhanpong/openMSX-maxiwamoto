@@ -308,7 +308,9 @@ private:
 	bool loadSerializedPersistent(const std::string& path);
 	bool loadLegacyPersistent(File& file, const std::string& path);
 	void validateModifiedSectors() const;
-	bool savePersistent();
+	bool savePersistent(bool inBackground = false);
+	bool periodicSave();
+	bool finishBackgroundSave(bool wait);
 	void schedulePersistentSave();
 	void markModified(const Sector& sector);
 
@@ -354,6 +356,7 @@ private:
 	std::vector<uint8_t> modifiedSectors;
 	bool persistenceDirty = false;
 	bool persistenceSaveFailed = false;
+	std::string backgroundSave; // file being written by SaveWriter, if any
 	// A complete persistent image supplies initial contents if no ROM is available.
 	bool persistentFullImage = false;
 	std::vector<AddressValue> cmd;
@@ -431,7 +434,7 @@ private:
 		void executeRT() override {
 			auto& outer = OUTER(AmdFlash, persistentSync);
 			// A temporary write failure must not require another guest write.
-			if (!outer.savePersistent()) scheduleRT(5000000);
+			if (!outer.periodicSave()) scheduleRT(5000000);
 		}
 	};
 	PersistentSync persistentSync;

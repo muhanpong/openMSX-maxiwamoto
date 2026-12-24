@@ -58,6 +58,7 @@ class Setting;
 class Shortcuts;
 class SoftwareInfoTopic;
 class StoreMachineCommand;
+class StoreMachineStatusCommand;
 class SymbolManager;
 class TclCallbackMessages;
 class TestMachineCommand;
@@ -197,6 +198,7 @@ private:
 	std::unique_ptr<ListMachinesCommand> listMachinesCommand;
 	std::unique_ptr<ActivateMachineCommand> activateMachineCommand;
 	std::unique_ptr<StoreMachineCommand> storeMachineCommand;
+	std::unique_ptr<StoreMachineStatusCommand> storeMachineStatusCommand;
 	std::unique_ptr<RestoreMachineCommand> restoreMachineCommand;
 	std::unique_ptr<SetupCommand> setupCommand;
 	std::unique_ptr<GetClipboardCommand> getClipboardCommand;

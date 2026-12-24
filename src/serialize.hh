@@ -847,10 +847,19 @@ private:
 
 ////
 
+class SaveJob;
+
 class XmlOutputArchive final : public OutputArchiveBase<XmlOutputArchive>
 {
 public:
 	explicit XmlOutputArchive(zstring_view filename);
+
+	/** Only collect the content now. After close() it's compressed and
+	  * written on a background thread, see SaveWriter for the result.
+	  */
+	struct InBackground {};
+	XmlOutputArchive(zstring_view filename, InBackground);
+
 	void close();
 	~XmlOutputArchive();
 
@@ -920,8 +929,12 @@ public:
 	[[noreturn]] void error();
 
 private:
+	void writeHeader();
+
+private:
 	zstring_view filename;
-	gzFile file = nullptr;
+	gzFile file = nullptr; // either this one
+	std::unique_ptr<SaveJob> job; // or this one
 	XMLOutputStream<XmlOutputArchive> writer;
 };
 

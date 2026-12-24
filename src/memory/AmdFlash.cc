@@ -18,6 +18,7 @@
 #include "narrow.hh"
 #include "one_of.hh"
 #include "ranges.hh"
+#include "SaveWriter.hh"
 #include "serialize.hh"
 #include "serialize_stl.hh"
 #include "strCat.hh"
@@ -192,6 +193,7 @@ AmdFlash::~AmdFlash()
 	if (libretroStateLoad() || libretroReplayDrop) return;
 #endif
 	try {
+		finishBackgroundSave(true);
 		if (persistenceDirty) savePersistent();
 	} catch (const std::exception& e) {
 		// Destruction must not terminate the emulator on allocation or other
@@ -364,6 +366,7 @@ bool AmdFlash::loadSparsePersistent(File& file)
 
 bool AmdFlash::loadPersistent()
 {
+	SaveWriter::waitAll(); // may still be writing the file of a previous machine
 	const auto& context = deviceConfig.getFileContext();
 	const auto legacy = deviceConfig.getChildData("sramname", "");
 	const std::array filenames = {persistentFilename(),
@@ -402,7 +405,34 @@ void AmdFlash::markModified(const Sector& sector)
 	schedulePersistentSave();
 }
 
-bool AmdFlash::savePersistent()
+// Returns false while the file is still being written. When that failed the
+// data is marked dirty again.
+bool AmdFlash::finishBackgroundSave(bool wait)
+{
+	if (backgroundSave.empty()) return true;
+	auto result = wait ? SaveWriter::wait(backgroundSave)
+	                   : SaveWriter::getResult(backgroundSave);
+	using enum SaveWriter::State;
+	if (result.state == WRITING) return false;
+	backgroundSave.clear();
+	if (result.state == FAILED) persistenceDirty = true;
+	return true;
+}
+
+// Returns whether everything is on disk, so false means: call again later.
+bool AmdFlash::periodicSave()
+{
+	if (!finishBackgroundSave(false)) return false;
+	if (!persistenceDirty) return true;
+#ifdef OPENMSX_LIBRETRO
+	savePersistent(true);
+	return false;
+#else
+	return savePersistent();
+#endif
+}
+
+bool AmdFlash::savePersistent(bool inBackground)
 {
 	const auto filename = persistentFilename();
 	std::string temporary;
@@ -418,6 +448,16 @@ bool AmdFlash::savePersistent()
 			}
 		}
 		const auto path = deviceConfig.getFileContext().resolveCreate(filename);
+		if (inBackground) {
+			// SaveWriter also keeps the good save till the new one is complete.
+			XmlOutputArchive out(path, XmlOutputArchive::InBackground{});
+			out.serialize("flash", saved);
+			out.close();
+			backgroundSave = path;
+			persistenceDirty = false;
+			persistenceSaveFailed = false;
+			return true;
+		}
 		auto file = FileOperations::openUniqueFile(std::string(FileOperations::getDirName(path)), temporary);
 		if (!file) throw FileException("Couldn't create temporary Flash data");
 		file.reset();

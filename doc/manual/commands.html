@@ -2465,6 +2465,20 @@ current MSX model can be:</p>
     </tr>
   </table>
 
+  <p>In the libretro core the file is compressed and written in the background, it appears when it is complete. <code>store_machine_status</code> tells how that goes. <code>restore_machine</code> waits for it.</p>
+
+  <table>
+    <tr>
+      <td><code>store_machine_status &lt;filename&gt;</code></td>
+      <td>Returns <code>writing</code> or <code>done</code>, gives an error when the file could not be written</td>
+    </tr>
+
+    <tr>
+      <td><code>store_machine_status -wait [&lt;filename&gt;]</code></td>
+      <td>First wait till this file, or till all files are written</td>
+    </tr>
+  </table>
+
   <h4><code>restore_machine</code>:</h4>
   <p>Load a previously saved machine in a new machine-ID, next to the already available machines. See the section on <code><a class="internal" href="#machines">activate_machine</a></code>.</p>
 

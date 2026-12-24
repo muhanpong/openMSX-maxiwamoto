@@ -29,6 +29,7 @@
 #include "MSXException.hh"
 #include "MSXMotherBoard.hh"
 #include "Reactor.hh"
+#include "SaveWriter.hh"
 #include "RenderSettings.hh"
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL_main.h>
@@ -1540,9 +1541,18 @@ RETRO_API bool retro_load_game_special(unsigned /*type*/, const retro_game_info*
 	return false;
 }
 
+static void reportSaveErrors()
+{
+	for (const auto& error : SaveWriter::takeErrors()) {
+		log(RETRO_LOG_ERROR, "%s\n", error.c_str());
+	}
+}
+
 RETRO_API void retro_unload_game()
 {
 	reactor.reset();
+	SaveWriter::stop(); // what was saved last is on disk after this
+	reportSaveErrors();
 	pluggedBoard = nullptr;
 	portsChanged = true;
 	portState = {};
@@ -1605,6 +1615,8 @@ RETRO_API void retro_run()
 	} catch (MSXException& e) {
 		log(RETRO_LOG_ERROR, "%s\n", std::string(e.getMessage()).c_str());
 	}
+
+	reportSaveErrors();
 
 	auto* video = dynamic_cast<LibretroVideoSystem*>(&reactor->getDisplay().getVideoSystem());
 	if (libretroNoVideo) {

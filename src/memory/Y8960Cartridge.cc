@@ -802,10 +802,7 @@ void Y8960Cartridge::Pcm::writePort(bool port, uint8_t value, EmuTime time)
 		control = value & 0x1F;
 	} else {
 		sample = value;
-		// Start the count again, as the BIOS of the turbo R expects when
-		// it plays. When it records, with bit 3 set, it expects the count
-		// to run on.
-		if (!(control & 0x08)) counter = 0;
+		counter = 0; // the phase of the clock stays
 	}
 	update(time);
 }
@@ -865,6 +862,10 @@ void Y8960Cartridge::Pcm::serialize(Archive& ar, unsigned version)
 	             "control",  control);
 	if (ar.versionAtLeast(version, 2)) {
 		ar.serialize("counter", counter);
+	} else if constexpr (Archive::IS_LOADER) {
+		// Before version 2, bit 1 muted only the PCM. Set it, so that a
+		// game that never did doesn't lose its music when it's loaded.
+		control |= 0x02;
 	}
 }
 
@@ -1113,6 +1114,9 @@ void Y8960Cartridge::serialize(Archive& ar, unsigned version)
 		if constexpr (Archive::IS_LOADER) {
 			pcm.restoreDac(getCurrentTime());
 		}
+	} else if constexpr (Archive::IS_LOADER) {
+		// there was no PCM yet, so nothing that muted the cartridge
+		pcm.writePort(true, 0x02, getCurrentTime());
 	}
 	if constexpr (Archive::IS_LOADER) {
 		// the sound devices don't keep their software volume and channel

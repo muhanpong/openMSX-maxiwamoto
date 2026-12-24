@@ -185,11 +185,8 @@ private:
 	  * While bit 1 is clear, as after a reset, the whole cartridge is silent,
 	  * not only the PCM.
 	  *
-	  * The cartridge is meant to have the PCM of the turbo R, see
-	  * MSXTurboRPCM. Its hardware doesn't yet: there bit 0 is the other way
-	  * around, bit 1 mutes only the PCM, the clock has 15746Hz, a write never
-	  * restarts the count, and the comparator only works with bit 3 set and
-	  * bit 2 clear.
+	  * This follows firmware v0.9.22, but for the comparator: that only works
+	  * with bit 3 set and bit 2 clear there, a bug its author has confirmed.
 	  */
 	class Pcm
 	{
@@ -214,7 +211,9 @@ private:
 		[[nodiscard]] int16_t level(uint8_t value) const;
 
 		DACSound16S dac;
-		Clock<3579545, 228> clock{EmuTime::zero()}; // 15700Hz
+		// 1364 clocks of the cartridge's 21.47727MHz, so 15746Hz, where
+		// MSXTurboRPCM has 15700Hz
+		Clock<3579545 * 6, 1364> clock{EmuTime::zero()};
 		// The level the double buffer takes at the next tick is written to
 		// the DAC ahead. Until then, when that is and the level before it.
 		EmuTime aheadTime = EmuTime::zero();

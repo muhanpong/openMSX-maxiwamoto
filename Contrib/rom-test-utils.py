@@ -81,18 +81,23 @@ set throttle off
 set save_settings_on_exit false
 set mute on
 proc poll_test {} {
+    # First of all: an error below must not end the polling. On Windows another
+    # process (e.g. a virus scanner) can keep a new file open for a moment, then
+    # deleting or renaming it fails. So try that again the next time.
+    after realtime 0.01 poll_test
     set request [file join $::env(ROM_TEST_DIR) request.tcl]
-    if {[file exists $request]} {
+    if {![info exists ::test_reply]} {
+        if {![file exists $request]} return
         set f [open $request r];set script [read $f];close $f
         file delete $request
         set status [catch {uplevel #0 $script} value]
-        set f [open [file join $::env(ROM_TEST_DIR) response.tmp] w]
-        puts $f $status
-        puts $f [binary encode base64 -maxlen 0 [encoding convertto utf-8 $value]]
-        close $f
-        file rename [file join $::env(ROM_TEST_DIR) response.tmp] [file join $::env(ROM_TEST_DIR) response.txt]
+        set ::test_reply [list $status [binary encode base64 -maxlen 0 [encoding convertto utf-8 $value]]]
     }
-    after realtime 0.01 poll_test
+    set f [open [file join $::env(ROM_TEST_DIR) response.tmp] w]
+    puts $f [join $::test_reply \\n]
+    close $f
+    file rename [file join $::env(ROM_TEST_DIR) response.tmp] [file join $::env(ROM_TEST_DIR) response.txt]
+    unset ::test_reply
 }
 after realtime 0.01 poll_test
 """)
@@ -121,7 +126,7 @@ after realtime 0.01 poll_test
         until = time.monotonic() + 20
         while not self.response.exists():
             assert self.process.poll() is None, 'Emulator exited: ' + (self.out / 'stderr.txt').read_text()
-            assert time.monotonic() < until, 'Command timed out: ' + script
+            assert time.monotonic() < until, 'Command timed out: ' + script + '\n' + (self.out / 'stderr.txt').read_text()
             time.sleep(0.01)
         while True:
             try:

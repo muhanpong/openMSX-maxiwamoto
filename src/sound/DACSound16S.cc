@@ -39,9 +39,11 @@ void DACSound16S::writeDAC(int16_t value, EmuTime time)
 	if (delta == 0) return;
 	lastWrittenValue = value;
 
-	BlipBuffer::TimeIndex t;
-	getHostSampleClock().getTicksTill(time, t);
-	blip.addDelta(t, narrow<float>(delta));
+	postToSound([this, time, delta] {
+		BlipBuffer::TimeIndex t;
+		getHostSampleClock().getTicksTill(time, t);
+		blip.addDelta(t, narrow<float>(delta));
+	});
 }
 
 void DACSound16S::generateChannels(std::span<float*> bufs, unsigned num)
@@ -70,6 +72,7 @@ void DACSound16S::serialize(Archive& ar, unsigned /*version*/)
 	int16_t lastValue = lastWrittenValue;
 	ar.serialize("lastValue", lastValue);
 	if constexpr (Archive::IS_LOADER) {
+		drainSound();
 		writeDAC(lastValue, getHostSampleClock().getTime());
 	}
 }

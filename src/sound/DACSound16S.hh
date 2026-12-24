@@ -29,6 +29,7 @@ private:
 	void generateChannels(std::span<float*> bufs, unsigned num) override;
 	bool updateBuffer(size_t length, float* buffer,
 	                  EmuTime time) override;
+	[[nodiscard]] bool supportsSoundThread() const override { return true; }
 
 private:
 	BlipBuffer blip;

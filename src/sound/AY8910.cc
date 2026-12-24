@@ -157,21 +157,21 @@ inline void AY8910::ToneGenerator::reset()
 int AY8910::ToneGenerator::getDetune(const AY8910& ay8910)
 {
 	int result = 0;
-	if (float vibPerc = ay8910.vibratoPercent.getFloat();
+	if (float vibPerc = ay8910.detune.vibratoPercent;
 	    vibPerc != 0.0f) {
 		auto vibratoPeriod = int(
 			ay8910.outputFreq /
-			ay8910.vibratoFrequency.getFloat());
+			ay8910.detune.vibratoFrequency);
 		vibratoCount += period;
 		vibratoCount %= vibratoPeriod;
 		result += narrow_cast<int>(
 			sinf((float(2 * Math::pi) * narrow_cast<float>(vibratoCount)) / narrow_cast<float>(vibratoPeriod))
 			* vibPerc * 0.01f * narrow_cast<float>(period));
 	}
-	if (float detunePerc = ay8910.detunePercent.getFloat();
+	if (float detunePerc = ay8910.detune.detunePercent;
 	    detunePerc != 0.0f) {
 		float detunePeriod = ay8910.outputFreq /
-			ay8910.detuneFrequency.getFloat();
+			ay8910.detune.detuneFrequency;
 		detuneCount += period;
 		float noiseIdx = narrow_cast<float>(detuneCount) / detunePeriod;
 		float detuneNoise = noiseValue(       noiseIdx)
@@ -195,7 +195,7 @@ inline void AY8910::ToneGenerator::advance(unsigned duration)
 
 inline void AY8910::ToneGenerator::doNextEvent(const AY8910& ay8910)
 {
-	if (ay8910.doDetune) [[unlikely]] {
+	if (ay8910.detune.enabled) [[unlikely]] {
 		count = getDetune(ay8910);
 	} else {
 		count = 0;
@@ -496,12 +496,15 @@ AY8910::AY8910(const std::string& name_, AY8910Periphery& periphery_,
 	registerSound(config);
 
 	// only attach once all initialization is successful
-	vibratoPercent.attach(*this);
-	detunePercent .attach(*this);
+	vibratoPercent  .attach(*this);
+	vibratoFrequency.attach(*this);
+	detunePercent   .attach(*this);
+	detuneFrequency .attach(*this);
 }
 
 void AY8910::setClockFrequency(float frequency, EmuTime time)
 {
+	drainSound();
 	outputFreq = frequency / 8;
 	auto rate = unsigned(std::lrint(outputFreq));
 	if (getInputRate() != rate) {
@@ -513,14 +516,17 @@ void AY8910::setClockFrequency(float frequency, EmuTime time)
 
 AY8910::~AY8910()
 {
-	vibratoPercent.detach(*this);
-	detunePercent .detach(*this);
+	vibratoPercent  .detach(*this);
+	vibratoFrequency.detach(*this);
+	detunePercent   .detach(*this);
+	detuneFrequency .detach(*this);
 
 	unregisterSound();
 }
 
 void AY8910::reset(EmuTime time)
 {
+	drainSound();
 	// Reset generators and envelope.
 	for (auto& t : tone) t.reset();
 	noise.reset();
@@ -582,7 +588,7 @@ void AY8910::writeRegister(unsigned reg, uint8_t value, EmuTime time)
 	if (reg >= 16) return;
 	if ((reg < AY_PORTA) && (reg == AY_ESHAPE || regs[reg] != value)) {
 		// Update the output buffer before changing the register.
-		updateStream(time);
+		updateStreamAndPost(time, [] {});
 	}
 	wrtReg(reg, value, time);
 }
@@ -604,7 +610,9 @@ void AY8910::wrtReg(unsigned reg, uint8_t value, EmuTime time)
 	case AY_BCOARSE:
 	case AY_CFINE:
 	case AY_CCOARSE:
-		tone[reg / 2].setPeriod(regs[reg & ~1] + 256 * (regs[reg | 1] & 0x0F));
+		postToSound([this, reg, period = regs[reg & ~1] + 256 * (regs[reg | 1] & 0x0F)] {
+			tone[reg / 2].setPeriod(period);
+		});
 		break;
 	case AY_NOISEPER:
 		// Half the frequency of tone generation.
@@ -615,23 +623,26 @@ void AY8910::wrtReg(unsigned reg, uint8_t value, EmuTime time)
 		// noise generator at halve the frequency instead of
 		// multiplying the value by 2 (hence the correction for value=0
 		// here). But the effect is the same(?).
-		noise.setPeriod(2 * std::max(1, value & 0x1F));
+		postToSound([this, value] { noise.setPeriod(2 * std::max(1, value & 0x1F)); });
 		break;
 	case AY_AVOL:
 	case AY_BVOL:
 	case AY_CVOL:
-		amplitude.setChannelVolume(reg - AY_AVOL, value);
+		postToSound([this, reg, value] { amplitude.setChannelVolume(reg - AY_AVOL, value); });
 		break;
 	case AY_EFINE:
 	case AY_ECOARSE:
 		// also half the frequency of tone generation, but handled
 		// inside Envelope::setPeriod()
-		envelope.setPeriod(regs[AY_EFINE] + 256 * regs[AY_ECOARSE]);
+		postToSound([this, period = regs[AY_EFINE] + 256 * regs[AY_ECOARSE]] {
+			envelope.setPeriod(period);
+		});
 		break;
 	case AY_ESHAPE:
-		envelope.setShape(value);
+		postToSound([this, value] { envelope.setShape(value); });
 		break;
 	case AY_ENABLE:
+		postToSound([this, value] { soundEnable = value; });
 		if (diff & PORT_A_DIRECTION) {
 			// port A changed
 			if (value & PORT_A_DIRECTION) {
@@ -684,7 +695,7 @@ void AY8910::generateChannels(std::span<float*> bufs, unsigned num)
 {
 	// Disable channels with volume 0: since the sample value doesn't matter,
 	// we can use the fastest path.
-	unsigned chanEnable = regs[AY_ENABLE];
+	unsigned chanEnable = soundEnable;
 	for (auto chan : xrange(3)) {
 		if ((!amplitude.followsEnvelope(chan) &&
 		     (amplitude.getVolume(chan) == 0.0f)) ||
@@ -973,9 +984,15 @@ float AY8910::getAmplificationFactorImpl() const
 
 void AY8910::update(const Setting& setting) noexcept
 {
-	if (&setting == one_of(&vibratoPercent, &detunePercent)) {
-		doDetune = (vibratoPercent.getFloat() != 0.0f) ||
-			   (detunePercent .getFloat() != 0.0f);
+	if (&setting == one_of(&vibratoPercent, &vibratoFrequency,
+	                       &detunePercent, &detuneFrequency)) {
+		drainSound();
+		detune.vibratoPercent   = vibratoPercent  .getFloat();
+		detune.vibratoFrequency = vibratoFrequency.getFloat();
+		detune.detunePercent    = detunePercent   .getFloat();
+		detune.detuneFrequency  = detuneFrequency .getFloat();
+		detune.enabled = (detune.vibratoPercent != 0.0f) ||
+		                 (detune.detunePercent  != 0.0f);
 	} else {
 		ResampledSoundDevice::update(setting);
 	}
@@ -1012,6 +1029,7 @@ void AY8910::serialize(Archive& ar, unsigned /*version*/)
 
 	// amplitude
 	if constexpr (Archive::IS_LOADER) {
+		soundEnable = regs[AY_ENABLE];
 		for (auto i : xrange(3)) {
 			amplitude.setChannelVolume(i, regs[i + AY_AVOL]);
 		}

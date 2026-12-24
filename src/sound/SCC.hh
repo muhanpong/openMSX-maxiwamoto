@@ -63,8 +63,10 @@ private:
 	[[nodiscard]] float getAmplificationFactorImpl() const override;
 	void generateChannels(std::span<float*> bufs, unsigned num) override;
 	[[nodiscard]] bool isSynthesisOptional() const override { return true; }
+	[[nodiscard]] bool supportsSoundThread() const override { return true; }
 
 	[[nodiscard]] uint8_t readWave(unsigned channel, unsigned address, EmuTime time) const;
+	void writeMemDirect(uint8_t address, uint8_t value, EmuTime time);
 	void writeWave(unsigned channel, unsigned address, uint8_t value, EmuTime time);
 	void setDeformReg(uint8_t value, EmuTime time);
 	void setDeformRegHelper(uint8_t value, EmuTime time);

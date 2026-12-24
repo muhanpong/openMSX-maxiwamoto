@@ -27,6 +27,7 @@
 #include "JoystickDevice.hh"
 #include "MSXCliComm.hh"
 #include "MSXException.hh"
+#include "MSXMixer.hh"
 #include "MSXMotherBoard.hh"
 #include "Reactor.hh"
 #include "SaveWriter.hh"
@@ -1642,6 +1643,9 @@ RETRO_API void retro_run()
 		video_cb(nullptr, frameWidth, frameHeight, 0);
 	}
 
+	// Wait for the sound thread as late as possible, it could use the time
+	// that the picture took.
+	if (auto* board = reactor->getMotherBoard()) board->getMSXMixer().drain();
 	if (auto* sound = LibretroSoundDriver::current()) {
 		auto& samples = sound->pending();
 		size_t frames = samples.size() / 2;

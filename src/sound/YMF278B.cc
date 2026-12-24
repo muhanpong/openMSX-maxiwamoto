@@ -200,7 +200,7 @@ void YMF278B::writeIO(uint16_t port, uint8_t value, EmuTime time)
 
 bool YMF278B::getNew2() const
 {
-	return (ymf262.peekReg(0x105) & 0x02) != 0;
+	return ymf262.getNew2();
 }
 
 uint8_t YMF278B::readYMF278Status(EmuTime time) const

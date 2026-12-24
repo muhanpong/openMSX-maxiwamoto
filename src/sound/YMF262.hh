@@ -40,6 +40,8 @@ public:
 	[[nodiscard]] uint8_t readReg(unsigned reg) const;
 	[[nodiscard]] uint8_t peekReg(unsigned reg) const;
 	[[nodiscard]] uint8_t readStatus();
+	/** NEW2 bit, only used in YMF278. */
+	[[nodiscard]] bool getNew2() const { return (reg[0x105] & 0x02) != 0; }
 	[[nodiscard]] uint8_t peekStatus() const;
 
 	void setMixLevel(uint8_t x, EmuTime time);
@@ -155,6 +157,7 @@ private:
 	[[nodiscard]] float getAmplificationFactorImpl() const override;
 	void generateChannels(std::span<float*> bufs, unsigned num) override;
 	[[nodiscard]] bool isSynthesisOptional() const override { return true; }
+	[[nodiscard]] bool supportsSoundThread() const override { return true; }
 
 	void callback(uint8_t flag) override;
 

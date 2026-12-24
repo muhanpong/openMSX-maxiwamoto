@@ -9,6 +9,7 @@
 #include "MSXCPU.hh"
 #include "MSXCPUInterface.hh"
 #include "MSXCliComm.hh"
+#include "MSXMixer.hh"
 #include "MSXMotherBoard.hh"
 #include "ProbeBreakPoint.hh"
 #include "Reactor.hh"
@@ -226,6 +227,8 @@ void Debugger::Cmd::execute(
 	std::span<const TclObject> tokens, TclObject& result, EmuTime time)
 {
 	checkNumArgs(tokens, AtLeast{2}, "subcommand ?arg ...?");
+	// some debuggables show state that the sound thread is working on
+	debugger().motherBoard.getMSXMixer().drain();
 	executeSubCommand(tokens[1].getString(),
 		"read",              [&]{ read(tokens, result); },
 		"read_block",        [&]{ readBlock(tokens, result); },

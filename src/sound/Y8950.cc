@@ -565,12 +565,14 @@ Y8950::~Y8950()
 
 void Y8950::clearRam()
 {
+	drainSound();
 	adpcm.clearRam();
 }
 
 // Reset whole of opl except patch data.
 void Y8950::reset(EmuTime time)
 {
+	drainSound();
 	for (auto& c : ch) c.reset();
 
 	rythm_mode = false;
@@ -940,13 +942,19 @@ void Y8950::generateChannels(std::span<float*> bufs, unsigned num)
 
 void Y8950::writeReg(uint8_t rg, uint8_t data, EmuTime time)
 {
+	// update the output buffer before changing the register
 	// TODO only for registers that influence sound
 	// TODO also ADPCM
-	//if (rg >= 0x20) {
-		// update the output buffer before changing the register
+	if (rg >= 0x20) {
+		updateStreamAndPost(time, [this, rg, data, time] { writeRegDirect(rg, data, time); });
+	} else {
 		updateStream(time);
-	//}
+		writeRegDirect(rg, data, time);
+	}
+}
 
+void Y8950::writeRegDirect(uint8_t rg, uint8_t data, EmuTime time)
+{
 	switch (rg & 0xe0) {
 	case 0x00: {
 		switch (rg) {
@@ -1190,6 +1198,7 @@ uint8_t Y8950::readReg(uint8_t rg, EmuTime time)
 
 uint8_t Y8950::peekReg(uint8_t rg, EmuTime time) const
 {
+	drainSound();
 	switch (rg) {
 		case 0x05: // (KEYBOARD IN)
 			// without a connector, read as an empty one

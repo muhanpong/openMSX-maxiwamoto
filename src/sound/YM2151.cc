@@ -651,8 +651,21 @@ void YM2151::refreshEG(std::span<YM2151Operator, 4> op)
 
 void YM2151::writeReg(uint8_t r, uint8_t v, EmuTime time)
 {
-	updateStream(time);
+	if ((r == 0x08) || (r >= 0x20)) {
+		updateStreamAndPost(time, [this, r, v, time] { writeRegDirect(r, v, time); });
+	} else if (r == one_of(0x10, 0x11, 0x12, 0x14)) {
+		// Timers and IRQ: these must be written from the main thread,
+		// but don't access the state that's used to generate sound.
+		updateStreamAndPost(time, [] {});
+		writeRegDirect(r, v, time);
+	} else {
+		updateStream(time);
+		writeRegDirect(r, v, time);
+	}
+}
 
+void YM2151::writeRegDirect(uint8_t r, uint8_t v, EmuTime time)
+{
 	YM2151Operator& op = oper[(r & 0x07) * 4 + ((r & 0x18) >> 3)];
 
 	regs[r] = v;
@@ -929,6 +942,7 @@ bool YM2151::checkMuteHelper()
 
 void YM2151::reset(EmuTime time)
 {
+	drainSound();
 	// initialize hardware registers
 	for (auto& op : oper) {
 		memset(&op, '\0', sizeof(op));
@@ -1530,6 +1544,7 @@ void YM2151::callback(uint8_t flag)
 	setStatus(flag);
 
 	if ((flag == 1) && (irq_enable & 0x80)) { // Timer 1
+		drainSound();
 		csm_req = 2; // request KEY ON / KEY OFF sequence
 	}
 }

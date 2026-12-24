@@ -33,6 +33,7 @@
 #include <cmath>
 #include <memory>
 #include <ranges>
+#include <system_error>
 #include <tuple>
 
 namespace openmsx {
@@ -47,6 +48,7 @@ MSXMixer::MSXMixer(Mixer& mixer_, MSXMotherBoard& motherBoard_,
 	, speedManager(globalSettings.getSpeedManager())
 	, throttleManager(globalSettings.getThrottleManager())
 	, prevTime(getCurrentTime(), 44100)
+	, postedTime(prevTime)
 	, soundDeviceInfo(commandController.getMachineInfoCommand())
 {
 	reschedule2();
@@ -54,10 +56,13 @@ MSXMixer::MSXMixer(Mixer& mixer_, MSXMotherBoard& motherBoard_,
 	masterVolume.attach(*this);
 	speedManager.attach(*this);
 	throttleManager.attach(*this);
+	if (auto* s = mixer.getSoundThreadSetting()) s->attach(*this);
 }
 
 MSXMixer::~MSXMixer()
 {
+	drain();
+	if (auto* s = mixer.getSoundThreadSetting()) s->detach(*this);
 	if (recorder) {
 		recorder->stop();
 	}
@@ -78,6 +83,7 @@ MSXMixer::SoundDeviceInfo::SoundDeviceInfo(unsigned numChannels)
 void MSXMixer::registerSound(SoundDevice& device, float volume,
                              int balance, unsigned numChannels)
 {
+	drain();
 	// TODO read volume/balance(mode) from config file
 	const std::string& name = device.getName();
 	SoundDeviceInfo info(numChannels);
@@ -112,6 +118,7 @@ void MSXMixer::registerSound(SoundDevice& device, float volume,
 	device.setOutputRate(getSampleRate(), speedManager.getSpeed());
 	auto& i = infos.emplace_back(std::move(info));
 	updateVolumeParams(i);
+	updateThreading();
 
 	commandController.getCliComm().update(CliComm::UpdateType::SOUND_DEVICE, device.getName(), "add");
 	notify(device, true);
@@ -119,6 +126,7 @@ void MSXMixer::registerSound(SoundDevice& device, float volume,
 
 void MSXMixer::unregisterSound(SoundDevice& device)
 {
+	drain();
 	auto it = rfind_unguarded(infos, &device, &SoundDeviceInfo::device);
 	it->volumeSetting->detach(*this);
 	it->balanceSetting->detach(*this);
@@ -127,6 +135,7 @@ void MSXMixer::unregisterSound(SoundDevice& device)
 		s.mute->detach(*this);
 	}
 	move_pop_back(infos, it);
+	updateThreading();
 	commandController.getCliComm().update(CliComm::UpdateType::SOUND_DEVICE, device.getName(), "remove");
 	notify(device, false);
 }
@@ -137,12 +146,14 @@ void MSXMixer::setSynchronousMode(bool synchronous)
 	if (synchronous) {
 		++synchronousCounter;
 		if (synchronousCounter == 1) {
+			updateThreading();
 			setMixerParams(fragmentSize, hostSampleRate);
 		}
 	} else {
 		assert(synchronousCounter > 0);
 		--synchronousCounter;
 		if (synchronousCounter == 0) {
+			updateThreading();
 			setMixerParams(fragmentSize, hostSampleRate);
 		}
 	}
@@ -153,9 +164,57 @@ double MSXMixer::getEffectiveSpeed() const
 	return synchronousCounter ? 1.0 : speedManager.getSpeed();
 }
 
+void MSXMixer::updateThreading()
+{
+	drain();
+
+	// Not when muted (e.g. while going back in time): the thread then
+	// costs more than it gains. And not while recording: that can throw.
+	auto* setting = mixer.getSoundThreadSetting();
+	bool enabled = setting && setting->getBoolean();
+	threadActive = enabled && !muteCount && !synchronousCounter &&
+		std::ranges::all_of(infos, [](auto& info) {
+			return info.device->supportsSoundThread();
+		});
+
+	if (!enabled) {
+		soundThread.reset();
+	} else if (threadActive && !soundThread) {
+		try {
+			soundThread = std::make_unique<SoundThread>();
+		} catch (std::system_error& e) {
+			threadActive = false;
+			commandController.getCliComm().printWarning(
+				"Couldn't start the sound thread: ", e.what());
+		}
+	}
+}
+
 void MSXMixer::updateStream(EmuTime time)
 {
-	unsigned count = prevTime.getTicksTill(time);
+	if (!threadActive) {
+		auto count = prevTime.getTicksTill(time);
+		render(count, time);
+		postedTime += count;
+		return;
+	}
+	if (SoundThread::isCurrent()) return; // this posted work comes right after a render()
+
+	auto count = postedTime.getTicksTill(time);
+	postedTime += count;
+	soundThread->post([this, count, time] { render(count, time); });
+
+	// Waking the thread is relatively expensive, so not for each sample.
+	static constexpr unsigned KICK_SAMPLES = 64;
+	samplesSinceKick += count;
+	if (samplesSinceKick >= KICK_SAMPLES) {
+		samplesSinceKick = 0;
+		soundThread->kick();
+	}
+}
+
+void MSXMixer::render(unsigned count, EmuTime time)
+{
 	assert(count <= 8192);
 	inplace_buffer<StereoFloat, 8192> mixBuffer(uninitialized_tag{}, count);
 
@@ -602,10 +661,12 @@ bool MSXMixer::needStereoRecording() const
 
 void MSXMixer::mute()
 {
+	drain();
 	if (muteCount == 0) {
 		mixer.unregisterMixer(*this);
 	}
 	++muteCount;
+	updateThreading();
 }
 
 void MSXMixer::unmute()
@@ -615,12 +676,15 @@ void MSXMixer::unmute()
 		tl0 = tr0 = 0.0f;
 		mixer.registerMixer(*this);
 	}
+	updateThreading();
 }
 
 void MSXMixer::reInit()
 {
+	drain();
 	prevTime.reset(getCurrentTime());
 	prevTime.setPeriod(EmuDuration::sec(getEffectiveSpeed() / double(hostSampleRate)));
+	postedTime = prevTime;
 	reschedule();
 }
 void MSXMixer::reschedule()
@@ -631,11 +695,12 @@ void MSXMixer::reschedule()
 void MSXMixer::reschedule2()
 {
 	unsigned size = (!muteCount && fragmentSize) ? fragmentSize : 512;
-	setSyncPoint(prevTime.getFastAdd(size));
+	setSyncPoint(postedTime.getFastAdd(size));
 }
 
 void MSXMixer::setMixerParams(unsigned newFragmentSize, unsigned newSampleRate)
 {
+	drain();
 	hostSampleRate = newSampleRate;
 	fragmentSize = newFragmentSize;
 
@@ -651,12 +716,16 @@ void MSXMixer::setRecorder(AviRecorder* newRecorder)
 	if ((recorder != nullptr) != (newRecorder != nullptr)) {
 		setSynchronousMode(newRecorder != nullptr);
 	}
+	drain();
 	recorder = newRecorder;
 }
 
 void MSXMixer::update(const Setting& setting) noexcept
 {
-	if (&setting == &masterVolume) {
+	drain();
+	if (&setting == mixer.getSoundThreadSetting()) {
+		updateThreading();
+	} else if (&setting == &masterVolume) {
 		updateMasterVolume();
 	} else if (dynamic_cast<const IntegerSetting*>(&setting)) {
 		auto it = find_if_unguarded(infos,

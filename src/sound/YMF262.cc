@@ -47,6 +47,7 @@
 #include "cstd.hh"
 #include "enumerate.hh"
 #include "narrow.hh"
+#include "one_of.hh"
 #include "outer.hh"
 #include "xrange.hh"
 
@@ -1025,12 +1026,12 @@ void YMF262::set_sl_rr(unsigned sl, uint8_t v)
 
 uint8_t YMF262::readReg(unsigned r) const
 {
-	// no need to call updateStream(time)
 	return peekReg(r);
 }
 
 uint8_t YMF262::peekReg(unsigned r) const
 {
+	drainSound();
 	return reg[r];
 }
 
@@ -1044,8 +1045,18 @@ void YMF262::writeReg(unsigned r, uint8_t v, EmuTime time)
 }
 void YMF262::writeReg512(unsigned r, uint8_t v, EmuTime time)
 {
-	updateStream(time); // TODO optimize only for regs that directly influence sound
-	writeRegDirect(r, v, time);
+	// TODO optimize only for regs that directly influence sound
+	if (r & 0xE0) {
+		updateStreamAndPost(time, [this, r, v, time] { writeRegDirect(r, v, time); });
+	} else if (r == one_of(0x002u, 0x003u, 0x004u)) {
+		// Timers and IRQ: these must be written from the main thread,
+		// but don't access the state that's used to generate sound.
+		updateStreamAndPost(time, [] {});
+		writeRegDirect(r, v, time);
+	} else {
+		updateStream(time);
+		writeRegDirect(r, v, time);
+	}
 }
 void YMF262::writeRegDirect(unsigned r, uint8_t v, EmuTime time)
 {

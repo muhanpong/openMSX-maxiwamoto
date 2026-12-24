@@ -604,8 +604,8 @@ void YMF278::keyOnHelper(YMF278::Slot& slot) const
 
 void YMF278::writeReg(uint8_t reg, uint8_t data, EmuTime time)
 {
-	updateStream(time); // TODO optimize only for regs that directly influence sound
-	writeRegDirect(reg, data, time);
+	// TODO optimize only for regs that directly influence sound
+	updateStreamAndPost(time, [this, reg, data, time] { writeRegDirect(reg, data, time); });
 }
 
 void YMF278::writeRegDirect(uint8_t reg, uint8_t data, EmuTime time)
@@ -800,6 +800,7 @@ uint8_t YMF278::readReg(uint8_t reg, EmuTime time)
 
 uint8_t YMF278::peekReg(uint8_t reg) const
 {
+	drainSound();
 	switch (reg) {
 		case 2: // 3 upper bits are device ID
 			return (regs[2] & 0x1F) | 0x20;
@@ -850,6 +851,7 @@ YMF278::~YMF278()
 
 void YMF278::clearRam()
 {
+	drainSound();
 	ram.clear(0);
 }
 
@@ -892,6 +894,7 @@ void YMF278::reset(EmuTime time)
 //  /MCS9   0x380000-0x3FFFFF   0x3E0000-0x3FFFFF
 void YMF278::setupMemoryPointers()
 {
+	drainSound();
 	bool mode0 = (regs[2] & 2) == 0;
 	setupMemPtrs(mode0, rom, ram, memPtrs);
 }
@@ -1096,6 +1099,7 @@ YMF278::DebugMemory::DebugMemory(MSXMotherBoard& motherBoard_,
 uint8_t YMF278::DebugMemory::read(unsigned address)
 {
 	const auto& ymf278 = OUTER(YMF278, debugMemory);
+	ymf278.drainSound();
 	return ymf278.readMem(address);
 }
 
@@ -1103,6 +1107,7 @@ void YMF278::DebugMemory::readBlock(unsigned start, std::span<uint8_t> output)
 {
 	assert(start + output.size() <= getSize());
 	const auto& ymf278 = OUTER(YMF278, debugMemory);
+	ymf278.drainSound();
 	while (!output.empty()) {
 		auto offset = start % k128;
 		auto n = std::min(output.size(), k128 - offset);
@@ -1120,6 +1125,7 @@ void YMF278::DebugMemory::readBlock(unsigned start, std::span<uint8_t> output)
 void YMF278::DebugMemory::write(unsigned address, uint8_t value)
 {
 	auto& ymf278 = OUTER(YMF278, debugMemory);
+	ymf278.drainSound();
 	ymf278.writeMem(address, value);
 }
 

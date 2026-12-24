@@ -275,8 +275,27 @@ protected:
 	 */
 	void unregisterSound();
 
-	/** @see Mixer::updateStream */
+	/** @see Mixer::updateStream
+	  * After this the caller can directly change the state of this device:
+	  * if needed this waits for the sound thread. */
 	void updateStream(EmuTime time);
+
+	/** Same as updateStream() followed by the given operation (a small
+	  * lambda, that captures by value). But when there's a sound thread
+	  * then that thread executes the operation, some time later. So it can
+	  * only access state that is needed to generate sound.
+	  * See also MSXMixer::post(). */
+	template<typename F> void updateStreamAndPost(EmuTime time, F f);
+
+	/** Only the second part of updateStreamAndPost(). */
+	template<typename F> void postToSound(F f);
+
+	/** Wait for the sound thread, needed before accessing state that is
+	  * changed by generateChannels() or by a posted operation. */
+	void drainSound() const;
+
+	/** To be called when the result of supportsSoundThread() changes. */
+	void soundThreadSupportChanged();
 
 	void setInputRate(unsigned sampleRate) { inputSampleRate = sampleRate; }
 	[[nodiscard]] unsigned getInputRate() const { return inputSampleRate; }
@@ -343,6 +362,16 @@ protected:
 	  */
 	[[nodiscard]] virtual bool isSynthesisOptional() const { return false; }
 
+public:
+	/** Is it OK to call generateChannels() on another thread? Only when the
+	  * device takes care to use updateStream(), updateStreamAndPost() or
+	  * drainSound() before each access to the state that is used there.
+	  * One device that doesn't support it disables the sound thread for the
+	  * whole MSX machine. */
+	[[nodiscard]] virtual bool supportsSoundThread() const { return false; }
+
+protected:
+
 	/** See MSXMixer::isOutputUsed(). */
 	[[nodiscard]] bool isOutputUsed() const;
 
@@ -401,6 +430,23 @@ private:
 	};
 	std::array<PerChannelBuffer, MAX_CHANNELS> channelBuffers = {};
 };
+
+} // namespace openmsx
+
+#include "MSXMixer.hh"
+
+namespace openmsx {
+
+template<typename F> void SoundDevice::updateStreamAndPost(EmuTime time, F f)
+{
+	mixer.updateStream(time);
+	mixer.post(f);
+}
+
+template<typename F> void SoundDevice::postToSound(F f)
+{
+	mixer.post(f);
+}
 
 } // namespace openmsx
 

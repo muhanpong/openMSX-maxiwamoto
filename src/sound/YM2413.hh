@@ -54,6 +54,7 @@ private:
 	void setOutputRate(unsigned hostSampleRate, double speed) override;
 	void generateChannels(std::span<float*> bufs, unsigned num) override;
 	[[nodiscard]] bool isSynthesisOptional() const override { return true; }
+	[[nodiscard]] bool supportsSoundThread() const override { return true; }
 	[[nodiscard]] float getAmplificationFactorImpl() const override;
 
 private:

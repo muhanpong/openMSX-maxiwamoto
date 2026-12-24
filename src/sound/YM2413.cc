@@ -31,7 +31,7 @@ YM2413::Debuggable::Debuggable(
 uint8_t YM2413::Debuggable::read(unsigned address)
 {
 	const auto& ym2413 = OUTER(YM2413, debuggable);
-	return ym2413.core->peekRegs()[address];
+	return ym2413.peekRegs()[address];
 }
 
 void YM2413::Debuggable::write(unsigned address, uint8_t value, EmuTime time)
@@ -117,15 +117,15 @@ void YM2413::writePort(bool port, uint8_t value, EmuTime time)
 	}
 	nextAllowedWrite = time + EmuDuration::hz(YM2413Core::CLOCK_FREQ) * (port ? 84 : 12);
 
-	updateStream(time);
+	updateStreamAndPost(time, [this, port, value, time] {
+		auto [integral, fractional] = getEmuClock().getTicksTillAsIntFloat(time);
+		auto offset = narrow_cast<int>(18 * fractional);
+		assert(integral == 0); (void)integral;
+		assert(offset >= 0);
+		assert(offset < 18);
 
-	auto [integral, fractional] = getEmuClock().getTicksTillAsIntFloat(time);
-	auto offset = narrow_cast<int>(18 * fractional);
-	assert(integral == 0);
-	assert(offset >= 0);
-	assert(offset < 18);
-
-	core->writePort(port, value, offset);
+		core->writePort(port, value, offset);
+	});
 
 	if (port == 0) {
 		// The Y8960 also has the registers 0x40..0x48.
@@ -144,6 +144,7 @@ void YM2413::pokeReg(uint8_t reg, uint8_t value, EmuTime time)
 
 std::span<const uint8_t, 64> YM2413::peekRegs() const
 {
+	drainSound();
 	return core->peekRegs();
 }
 

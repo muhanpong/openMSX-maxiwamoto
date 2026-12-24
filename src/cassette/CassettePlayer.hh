@@ -51,6 +51,8 @@ public:
 	// SoundDevice
 	void generateChannels(std::span<float*> buffers, unsigned num) override;
 	float getAmplificationFactorImpl() const override;
+	// the tape position is changed from many places
+	bool supportsSoundThread() const override { return getState() == State::STOP; }
 
 	// MediaInfoProvider
 	void getMediaInfo(TclObject& result) override;

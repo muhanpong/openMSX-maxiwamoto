@@ -161,9 +161,10 @@ void SoundDevice::setChannelFactors(std::span<const ChannelFactors> factors, Emu
 	auto changed = [&](const ChannelFactors& f) {
 		return channelBalance[f.channel] != Balance{.left = f.left, .right = f.right};
 	};
+	drainSound();
 	if (std::ranges::none_of(factors, changed)) return;
 
-	mixer.updateStream(time);
+	updateStream(time);
 	for (const auto& f : factors) {
 		channelBalance[f.channel] = Balance{.left = f.left, .right = f.right};
 	}
@@ -178,6 +179,17 @@ void SoundDevice::unregisterSound()
 void SoundDevice::updateStream(EmuTime time)
 {
 	mixer.updateStream(time);
+	mixer.drain();
+}
+
+void SoundDevice::drainSound() const
+{
+	mixer.drain();
+}
+
+void SoundDevice::soundThreadSupportChanged()
+{
+	mixer.updateThreading();
 }
 
 void SoundDevice::setSoftwareVolume(float volume, EmuTime time)
@@ -196,6 +208,7 @@ void SoundDevice::setSoftwareVolume(float left, float right, EmuTime time)
 void SoundDevice::recordChannel(unsigned channel, const std::string& filename)
 {
 	assert(channel < numChannels);
+	drainSound();
 	bool wasRecording = writer[channel].has_value();
 	if (!filename.empty()) {
 		writer[channel].emplace(
@@ -224,12 +237,14 @@ void SoundDevice::recordChannel(unsigned channel, const std::string& filename)
 void SoundDevice::muteChannel(unsigned channel, bool muted)
 {
 	assert(channel < numChannels);
+	drainSound();
 	channelMuted[channel] = muted;
 }
 
 std::span<const float> SoundDevice::getLastBuffer(unsigned channel)
 {
 	assert(channel < numChannels);
+	drainSound();
 	auto& buf = channelBuffers[channel];
 
 	buf.requestCounter = inputSampleRate; // active for ~1 second

@@ -66,6 +66,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <ranges>
 #include <span>
 #include <string>
 #include <vector>
@@ -1335,20 +1336,31 @@ void libretroSoftwareFrame(const FrameSource& frame)
 		float sx = (left + (float(x) + 0.5f) * stretch / float(w)) * 2.0f;
 		srcX[x] = unsigned(std::clamp(int(sx), 0, 639));
 	}
+	// openMSX's pixels are R in the low byte, RetroArch's XRGB8888
+	auto convert = [](FrameSource::Pixel p) -> uint32_t {
+		return ((p & 0xFF) << 16) | (p & 0xFF00) | ((p >> 16) & 0xFF);
+	};
+	// Every pixel as it is (2x, no stretch): the loop without the table can
+	// be vectorized.
+	const bool allPixels = (w == 640) && std::ranges::equal(srcX, std::views::iota(0u, 640u));
+	// A 240 line frame has every line twice in the 640x480 view: rows of the
+	// same line are converted once and copied.
+	const unsigned linesPerSource = (frame.getHeight() == 240) ? 2 : 1;
 	std::array<FrameSource::Pixel, 640> line;
-	unsigned lastSy = ~0u;
-	std::span<const FrameSource::Pixel> src;
+	unsigned lastLine = ~0u;
 	for (unsigned y = 0; y < h; ++y) {
-		unsigned sy = std::min(y * 480 / h, 479u);
-		if (sy != lastSy) {
-			src = frame.getLinePtr640_480(sy, line);
-			lastSy = sy;
+		const unsigned sy = std::min(y * 480 / h, 479u);
+		uint32_t* __restrict out = &swFrame[size_t(y) * w];
+		if (sy / linesPerSource == lastLine) {
+			std::copy_n(out - w, w, out);
+			continue;
 		}
-		uint32_t* out = &swFrame[size_t(y) * w];
-		for (unsigned x = 0; x < w; ++x) {
-			uint32_t p = src[srcX[x]];
-			// openMSX's pixels are R in the low byte, RetroArch's XRGB8888
-			out[x] = ((p & 0xFF) << 16) | (p & 0xFF00) | ((p >> 16) & 0xFF);
+		lastLine = sy / linesPerSource;
+		const FrameSource::Pixel* __restrict src = frame.getLinePtr640_480(sy, line).data();
+		if (allPixels) {
+			for (unsigned x = 0; x < 640; ++x) out[x] = convert(src[x]);
+		} else {
+			for (unsigned x = 0; x < w; ++x) out[x] = convert(src[srcX[x]]);
 		}
 	}
 }

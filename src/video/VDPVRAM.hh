@@ -519,10 +519,12 @@ public:
 		// syncing with cmdEngine changes that value, and this write
 		// restores it again). This fixes bug:
 		//   [2844043] Hinotori - Firebird small graphics corruption
-		if (cmdReadWindow .isInside(address) ||
-		    cmdWriteWindow.isInside(address)) {
-			cmdEngine->sync(time);
-		}
+		// Also when the command does not touch this address (on a V9968
+		// it can work in another bank than the CPU): stealAccessSlot()
+		// moves the engine's time forward, so what the command did up to
+		// now must be executed first or it is lost. And before our own
+		// write: command writes may not come after it with an older time.
+		cmdEngine->sync(time);
 		writeCommon(address, value, time);
 
 		cmdEngine->stealAccessSlot(time);
@@ -541,9 +543,7 @@ public:
 		assert(vdp.isInsideFrame(time));
 
 		address = (address & sizeMask) | (address & bankMask);
-		if (cmdWriteWindow.isInside(address)) {
-			cmdEngine->sync(time);
-		}
+		cmdEngine->sync(time); // always, see cpuWrite()
 		cmdEngine->stealAccessSlot(time);
 
 		#ifdef DEBUG

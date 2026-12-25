@@ -336,6 +336,16 @@ protected:
 	  */
 	virtual void generateChannels(std::span<float*> buffers, unsigned num) = 0;
 
+	/** Does generateChannels() only influence the generated sound? So it
+	  * does not change anything the emulated machine can see (e.g. status
+	  * bits). Then it can be skipped when only the machine matters, see
+	  * MSXMixer::setSkipSynthesis().
+	  */
+	[[nodiscard]] virtual bool isSynthesisOptional() const { return false; }
+
+	/** See MSXMixer::isOutputUsed(). */
+	[[nodiscard]] bool isOutputUsed() const;
+
 	/** Calls generateChannels() and combines the output to a single
 	  * channel.
 	  * @param dataOut Output buffer, must be big enough to hold

@@ -86,6 +86,7 @@ private:
 		unsigned eventCount;
 	};
 	using Chunks = std::map<unsigned, ReverseChunk>;
+	using PreviewChunks = std::map<EmuTime, ReverseChunk>;
 	using Events = std::deque<StateChange>;
 
 	struct ReverseHistory {
@@ -94,6 +95,10 @@ private:
 		[[nodiscard]] unsigned getNextSeqNum(EmuTime time) const;
 
 		Chunks chunks;
+		// Extra snapshots, close together, around the last moment that
+		// was reached with 'goto -preview'. Without correct sound chip
+		// state, so only usable for other previews.
+		PreviewChunks previewChunks;
 		Events events;
 		LastDeltaBlocks lastDeltaBlocks;
 	};
@@ -112,13 +117,17 @@ private:
 
 	void signalStopReplay(EmuTime time);
 	[[nodiscard]] EmuTime getEndTime(const ReverseHistory& history) const;
-	void goTo(EmuTime targetTime, bool noVideo);
-	void goTo(EmuTime targetTime, bool noVideo,
-	          ReverseHistory& history, bool sameTimeLine);
+	MSXMotherBoard& goTo(EmuTime targetTime, bool noVideo, bool preview);
+	MSXMotherBoard& goTo(EmuTime targetTime, bool noVideo, bool preview,
+	                     ReverseHistory& history, bool sameTimeLine);
+	void previewForward(EmuTime target, bool backwards);
+	void truncateReplay();
 	void transferHistory(ReverseHistory& oldHistory,
 	                     unsigned oldEventCount);
 	void transferState(MSXMotherBoard& newBoard);
 	void takeSnapshot(EmuTime time);
+	void takeSnapshot(EmuTime time, ReverseChunk& chunk);
+	void takePreviewSnapshot(EmuTime time);
 	void schedule(EmuTime time);
 	void replayNextEvent();
 	template<unsigned N> void dropOldSnapshots(unsigned count);
@@ -164,6 +173,10 @@ private:
 	unsigned replayIndex = 0;
 	bool collecting = false;
 	bool pendingTakeSnapshot = false;
+
+	// This machine was reached with 'goto -preview': its sound chips are
+	// not in the correct state.
+	bool inPreview = false;
 
 	unsigned reRecordCount = 0;
 

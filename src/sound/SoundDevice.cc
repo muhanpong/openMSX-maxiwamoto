@@ -240,9 +240,15 @@ std::span<const float> SoundDevice::getLastBuffer(unsigned channel)
 	return {&buf.buffer[buf.stopIdx - requestedSize], requestedSize};
 }
 
+bool SoundDevice::isOutputUsed() const
+{
+	return mixer.isOutputUsed();
+}
+
 bool SoundDevice::mixChannels(float* dataOut, size_t samples)
 {
 	if (samples == 0) return true;
+	if (mixer.isSkipSynthesis() && isSynthesisOptional()) return false;
 	bool mono = !isStereo();
 
 	inplace_buffer<float*, MAX_CHANNELS> bufs(uninitialized_tag{}, numChannels);

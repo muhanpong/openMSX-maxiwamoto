@@ -1,0 +1,65 @@
+# The Switch 2 (libounce) core, in the buildbot's public libounce image.
+name: switch 2
+
+on:
+  push:
+    branches: [switch2]
+  workflow_dispatch:
+
+jobs:
+  libounce:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Static libraries (cache)
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            derived/aarch64-libounce-opt-3rd/3rdparty/install
+            derived/aarch64-libounce-opt-3rd/3rdparty/tools
+          key: 3rdparty-libounce-${{ hashFiles('build/3rdparty.mk', 'build/packages.py', 'build/3rdparty/*.diff', 'build/platform-libounce.mk') }}
+      - name: Build
+        run: |
+          docker run --rm --user root -v "$PWD":/src -w /src -v /etc/ssl/certs:/etc/ssl/certs:ro \
+            -e SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt -e CACHED=${{ steps.cache.outputs.cache-hit }} \
+            reallibretroretroarch/libretro-build-libounce-devkitpro bash -c '
+            git config --global --add safe.directory "*"
+            export OUNCE_SHARED=1
+            source $DEVKITPRO/switch2vars.sh
+            for v in CC CXX AR CFLAGS CPPFLAGS CXXFLAGS LDFLAGS LIBS; do echo "$v=${!v}"; done
+            find $DEVKITPRO -name khrplatform.h -o -name egl.h -o -name "libEGL*" -o -name "libGLES*" | head
+            export CC CXX AR
+            # the host compiler builds pkg-config: the toolchain flags go
+            # to the target only
+            export OUNCE_CFLAGS="$CFLAGS $CPPFLAGS" OUNCE_LDFLAGS="$LDFLAGS" OUNCE_LIBS="$LIBS"
+            unset CFLAGS CPPFLAGS CXXFLAGS LDFLAGS LIBS
+            export LIBRETRO=true
+            M="OPENMSX_TARGET_CPU=aarch64 OPENMSX_TARGET_OS=libounce OPENMSX_FLAVOUR=opt PYTHON=python3"
+            if [ "$CACHED" != true ]; then
+              make 3rdparty $M -k -j$(nproc) > 3rd.log 2>&1 || { grep -nE "rror:|\*\*\*|No rule|not found|nsupported" 3rd.log | grep -v "^[0-9]*:checking" | head -80; tail -30 3rd.log; exit 1; }
+            fi
+            make $M OPENMSX_STRIP=false 3RDPARTY_FLAG=true -k -j$(nproc) > make.log 2>&1; rc=$?
+            grep -E "error:" make.log | sort | uniq -c | sort -rn | cut -c1-230 | head -120
+            tail -30 make.log
+            [ $rc = 0 ] || exit $rc
+            T=$DEVKITPRO/devkitA64/bin/aarch64-none-elf; E=derived/aarch64-libounce-opt-3rd/lib/openmsx_libretro_libounce.elf
+            $T-readelf -dW $E | head -30
+            echo "retro_* exported:"; $T-nm -D --defined-only $E | grep -c " T retro_"
+            for l in $(find $DEVKITPRO -name "libounce.so*" -o -name "libstdc++.so*"); do $T-nm -D --defined-only $l; done | sed "s/.* //;s/@.*//" | sort -u > have.txt
+            echo "MISSING-BEGIN"; $T-nm -D --undefined-only $E | grep " U " | sed "s/.* //;s/@.*//" | sort -u | comm -23 - have.txt | tee missing.txt; echo "MISSING-END"
+            [ ! -s missing.txt ] || exit 1
+            $DEVKITPRO/tools/bin/elf2nro $E openmsx_libretro_libounce.nro && ls -la *.nro'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs
+          path: |
+            3rd.log
+            make.log
+            derived/aarch64-libounce-opt-3rd/3rdparty/build/*/config.log
+            derived/aarch64-libounce-opt-3rd/config/probe.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openmsx_libretro_libounce
+          path: openmsx_libretro_libounce.nro

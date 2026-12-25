@@ -69,6 +69,10 @@ TRIPLE_VENDOR:=w64
 endif
 
 TARGET_TRIPLE:=$(TRIPLE_MACHINE)-$(TRIPLE_VENDOR)-$(TRIPLE_OS)
+ifeq ($(OPENMSX_TARGET_OS),libounce)
+# devkitA64's compilers (Switch 2)
+TARGET_TRIPLE:=aarch64-none-elf
+endif
 
 # Libraries using old autoconf macros don't recognise Android as an OS,
 # so we have to tell those we're building for Linux instead.
@@ -91,10 +95,56 @@ export LD:=$(shell $(CC) -print-prog-name=ld)
 export AR:=$(shell $(CC) -print-prog-name=ar)
 export RANLIB:=$(shell $(CC) -print-prog-name=ranlib)
 export STRIP:=$(shell $(CC) -print-prog-name=strip)
+ifeq ($(OPENMSX_TARGET_OS),android)
+# the NDK's clang names the host's binutils; its own LLVM tools handle the
+# target's objects (GLEW strips its shared library)
+export AR:=llvm-ar
+export RANLIB:=llvm-ranlib
+export STRIP:=llvm-strip
+endif
 ifeq ($(TRIPLE_OS),mingw32)
 # SDL calls it WINDRES, Tcl calls it RC; provide both.
 export WINDRES
 export RC:=$(WINDRES)
+endif
+
+# The libretro core (LIBRETRO=true) has no window, sound device or joystick of
+# its own, and must not link X11 or Wayland: SDL3 is only used for its surfaces,
+# events and threads, and GLEW gets its functions through EGL (glvnd), which
+# also finds them for a GLX context the frontend made current.
+ifeq ($(LIBRETRO),true)
+# Linked into a shared object (all code is position independent on Windows)
+ifeq ($(filter mingw%,$(OPENMSX_TARGET_OS)),)
+override _CFLAGS+=-fPIC
+CMAKE_LIBRETRO_FLAGS:=-DCMAKE_POSITION_INDEPENDENT_CODE=ON
+endif
+# SDL_UNIX_CONSOLE_BUILD: SDL3 refuses to configure on Linux without X11 or
+# Wayland otherwise, which is what the core wants.
+SDL3_LIBRETRO_FLAGS:=\
+	-DSDL_UNIX_CONSOLE_BUILD=ON \
+	-DSDL_X11=OFF \
+	-DSDL_WAYLAND=OFF \
+	-DSDL_KMSDRM=OFF \
+	-DSDL_VULKAN=OFF \
+	-DSDL_OPENGL=OFF \
+	-DSDL_OPENGLES=OFF \
+	-DSDL_GPU=OFF \
+	-DSDL_CAMERA=OFF \
+	-DSDL_AUDIO=OFF \
+	-DSDL_JOYSTICK=OFF \
+	-DSDL_HIDAPI=OFF \
+	-DSDL_LIBUDEV=OFF \
+	-DSDL_DBUS=OFF \
+	-DSDL_IBUS=OFF
+ifeq ($(OPENMSX_TARGET_OS),libounce)
+# Switch 2: libounce's toolchain is a generic one, and SDL's only port with
+# threads that fits is Unix's (pthreads, newlib)
+SDL3_LIBRETRO_FLAGS+=-DUNIX=ON
+endif
+ifeq ($(OPENMSX_TARGET_OS),android)
+# SDL's Android glue (SDL_android.c) calls its joystick code
+SDL3_LIBRETRO_FLAGS:=$(filter-out -DSDL_JOYSTICK=OFF,$(SDL3_LIBRETRO_FLAGS))
+endif
 endif
 
 PACKAGES_BUILD:=$(shell $(PYTHON) build/3rdparty_libraries.py $(OPENMSX_TARGET_OS) $(LINK_MODE)) PKG_CONFIG
@@ -169,7 +219,32 @@ CMAKE_COMMON_FLAGS:=-G "Unix Makefiles" \
 	-DCMAKE_PREFIX_PATH="$(PWD)/$(INSTALL_DIR)" \
 	-DCMAKE_C_FLAGS="$(CMAKE_COMPILE_FLAGS)" \
 	-DCMAKE_OBJC_FLAGS="$(CMAKE_COMPILE_FLAGS)" \
-	$(CMAKE_TARGET_FLAGS)
+	$(CMAKE_TARGET_FLAGS) $(CMAKE_LIBRETRO_FLAGS)
+ifeq ($(OPENMSX_TARGET_OS),android)
+# Android: the libraries built with CMake (SDL3, SDL3_ttf) need the NDK's toolchain
+# file, or CMake configures them for the build machine: the NDK is found from
+# the compiler on the PATH (<ndk>/toolchains/llvm/prebuilt/<host>/bin/clang).
+# Here and not in platform-android.mk: buildinfo2code.py reads that one with
+# its own make parser, which knows no $(shell).
+ANDROID_NDK_DIR:=$(abspath $(dir $(shell command -v $(firstword $(CC))))/../../../../..)
+ANDROID_ABI_NAME:=$(if $(filter aarch64,$(OPENMSX_TARGET_CPU)),arm64-v8a,$(if $(filter arm,$(OPENMSX_TARGET_CPU)),armeabi-v7a,$(OPENMSX_TARGET_CPU)))
+CMAKE_COMMON_FLAGS+=\
+	-DCMAKE_TOOLCHAIN_FILE=$(ANDROID_NDK_DIR)/build/cmake/android.toolchain.cmake \
+	-DANDROID_ABI=$(ANDROID_ABI_NAME) \
+	-DANDROID_PLATFORM=24 \
+	-DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
+	-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH \
+	-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH
+# (the toolchain file looks only inside the NDK's sysroot; SDL3_ttf has to
+# find SDL3 and FreeType in the 3rdparty install prefix, CMAKE_PREFIX_PATH)
+endif
+ifeq ($(OPENMSX_TARGET_OS),libounce)
+# Switch 2: libounce's toolchain file, for a shared object (the core)
+CMAKE_COMMON_FLAGS+=\
+	-DCMAKE_TOOLCHAIN_FILE=$(DEVKITPRO)/libounce/cmake/Switch2.cmake \
+	-DOUNCE_SHARED=ON \
+	-DCMAKE_FIND_ROOT_PATH=$(PWD)/$(INSTALL_DIR)
+endif
 ifeq ($(TRIPLE_OS),mingw32)
 # SDL3 and SDL3_ttf both contain this toolchain file (relative to the source).
 CMAKE_COMMON_FLAGS+=-DCMAKE_TOOLCHAIN_FILE=build-scripts/cmake-toolchain-mingw64-$(TRIPLE_MACHINE).cmake
@@ -187,6 +262,7 @@ $(BUILD_DIR)/$(PACKAGE_SDL3)/Makefile: \
 		-DSDL_POWER=OFF \
 		-DSDL_SENSOR=OFF \
 		-DSDL_TEST_LIBRARY=OFF \
+		$(SDL3_LIBRETRO_FLAGS) \
 		$(CMAKE_COMMON_FLAGS)
 
 # Configure SDL3_ttf.
@@ -224,6 +300,12 @@ $(BUILD_DIR)/$(PACKAGE_PNG)/Makefile: \
 		LDFLAGS="$(_LDFLAGS) -L$(PWD)/$(INSTALL_DIR)/lib"
 
 # Configure FreeType.
+CONFIGURE_OVERRIDE_FREETYPE:=
+ifeq ($(OPENMSX_TARGET_OS),libounce)
+# the toolchain's pkg-config path has more libraries than are built here
+CONFIGURE_OVERRIDE_FREETYPE+=--without-harfbuzz --without-brotli --without-bzip2 --without-png
+endif
+
 $(BUILD_DIR)/$(PACKAGE_FREETYPE)/Makefile: \
   $(SOURCE_DIR)/$(PACKAGE_FREETYPE)/.extracted \
   $(call installdeps,PKG_CONFIG)
@@ -231,6 +313,7 @@ $(BUILD_DIR)/$(PACKAGE_FREETYPE)/Makefile: \
 	cd $(@D) && $(PWD)/$(<D)/configure \
 		--disable-shared \
 		--without-zlib \
+		$(CONFIGURE_OVERRIDE_FREETYPE) \
 		--host=$(TARGET_TRIPLE) \
 		--prefix=$(PWD)/$(INSTALL_DIR) \
 		--libdir=$(PWD)/$(INSTALL_DIR)/lib \
@@ -268,7 +351,29 @@ MAKEVAR_OVERRIDE_GLEW:=CC="$(_CC) $(_CFLAGS)" LD="$(_CC) $(_LDFLAGS)"
 ifeq ($(TRIPLE_OS),mingw32)
 MAKEVAR_OVERRIDE_GLEW+=SYSTEM=linux-mingw64
 else
+# The libretro core on Linux gets its GL functions through EGL (see above);
+# macOS keeps GLEW's own way, CGL
+ifneq ($(filter truelinux trueandroid truelibounce,$(LIBRETRO)$(OPENMSX_TARGET_OS)),)
+MAKEVAR_OVERRIDE_GLEW+=SYSTEM=linux-egl
+ifeq ($(OPENMSX_TARGET_OS),libounce)
+# Switch 2: GLEW's own shared library is linked with the shared-object specs
+# and nothing else (the frontend has GL); the core takes the static one.
+# Its programs (glewinfo) can't be linked there: the libraries only.
+MAKEVAR_OVERRIDE_GLEW:=CC="$(_CC) $(_CFLAGS)" LD="$(_CC) $(_LDFLAGS)" \
+	SYSTEM=linux-egl LDFLAGS.GL= STRIP= glew.lib
+endif
+ifeq ($(OPENMSX_TARGET_OS),android)
+# no libGL in the NDK: GLEW's own shared library (built beside the static
+# one the core takes) links Android's EGL and GLES
+MAKEVAR_OVERRIDE_GLEW+=LDFLAGS.GL="-lEGL -lGLESv3"
+# and no stripping: the NDK 29 llvm-strip refuses GLEW's static library ("not
+# stripping symbol ... because it is named in a relocation"); the core is
+# stripped as a whole
+MAKEVAR_OVERRIDE_GLEW+=STRIP=
+endif
+else
 MAKEVAR_OVERRIDE_GLEW+=SYSTEM=$(TRIPLE_OS)
+endif
 endif
 
 # Configure Tcl.
@@ -285,6 +390,17 @@ else
 TCL_OS:=unix
 endif
 CONFIGURE_OVERRIDE_TCL:=
+TCL_AFTER_CONFIGURE:=true
+ifeq ($(OPENMSX_TARGET_OS),libounce)
+# newlib: see the header
+CONFIGURE_OVERRIDE_TCL+=CPPFLAGS="-include $(PWD)/build/libounce/tcl-compat.h"
+# configure can't run its tests there and would bring its own strtoul and
+# strtod, which clash with newlib's in the link
+CONFIGURE_OVERRIDE_TCL+=tcl_cv_strtoul_unbroken=ok tcl_cv_strtod_unbroken=ok tcl_cv_strtod_buggy=ok
+# Switch 2: the library only; tclsh can't be linked there (the core brings
+# the POSIX functions newlib lacks, src/libretro/LibounceStubs.cc)
+TCL_AFTER_CONFIGURE:=$(PYTHON) $(PWD)/build/libounce/tcl_no_tclsh.py Makefile
+endif
 ifeq ($(OPENMSX_TARGET_OS),android)
 # nl_langinfo was introduced in API version 26, but for some reason configure
 # detects it on older API versions as well.
@@ -309,6 +425,7 @@ $(BUILD_DIR)/$(PACKAGE_TCL)/Makefile: \
 		$(CONFIGURE_OVERRIDE_TCL) \
 		CFLAGS="$(_CFLAGS)" \
 		LDFLAGS="$(_LDFLAGS)"
+	cd $(@D) && $(TCL_AFTER_CONFIGURE)
 
 # Configure Ogg, Vorbis and Theora for Laserdisc emulation.
 

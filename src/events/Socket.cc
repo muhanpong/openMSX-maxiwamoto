@@ -8,6 +8,7 @@
 #include <cstring>
 
 #ifndef _WIN32
+#include <arpa/inet.h> // htonl, ntohl (not through other headers on newlib)
 #include <netinet/tcp.h> // TCP_NODELAY (winsock2.h provides it on Windows)
 #endif
 

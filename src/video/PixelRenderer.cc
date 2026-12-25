@@ -4,6 +4,9 @@ TODO:
 */
 
 #include "PixelRenderer.hh"
+#ifdef OPENMSX_LIBRETRO
+#include "LibretroHooks.hh"
+#endif
 
 #include "Display.hh"
 #include "PostProcessor.hh"
@@ -170,7 +173,29 @@ void PixelRenderer::reInit()
 
 	rasterizer->reset();
 	displayEnabled = vdp.isDisplayEnabled();
+#ifdef OPENMSX_LIBRETRO
+	resumeFrame = true;
+#endif
 }
+
+#ifdef OPENMSX_LIBRETRO
+// Each retro_run emulates one frame of one VDP: the machine's own ("VDP").
+// A second VDP (a V9968 cartridge such as HRA!'s, or a video cartridge)
+// ends frames of its own; counting those too ended retro_run two or three
+// times per MSX frame, and the game ran at a third of its speed. Its
+// picture still goes out when it is the chosen video source.
+bool PixelRenderer::pacesLibretro()
+{
+	return vdp.getName() == "VDP" || !vdp.getMotherBoard().findDevice("VDP");
+}
+
+void PixelRenderer::resumeLoadedFrame()
+{
+	if (!resumeFrame || !rasterizer->isActive()) return;
+	resumeFrame = false;
+	frameStart(vdp.getFrameStartTime());
+}
+#endif
 
 void PixelRenderer::updateDisplayEnabled(bool enabled, EmuTime time)
 {
@@ -180,6 +205,9 @@ void PixelRenderer::updateDisplayEnabled(bool enabled, EmuTime time)
 
 void PixelRenderer::frameStart(EmuTime time)
 {
+#ifdef OPENMSX_LIBRETRO
+	resumeFrame = false;
+#endif
 	// A scroll change still in flight at the end of the previous frame has
 	// taken effect by now; also resyncs after e.g. loading a savestate.
 	renderScroll = vdp.getVerticalScroll();
@@ -198,6 +226,15 @@ void PixelRenderer::frameStart(EmuTime time)
 			&& vdp.getEvenOdd() && vdp.isEvenOddEnabled()) {
 		// Deinterlaced odd frame: do same as even frame.
 		paintFrame = prevRenderFrame;
+#ifdef OPENMSX_LIBRETRO
+	} else if (true) {
+		// The frontend paces the frames and takes every one: the core runs
+		// with throttling off, where openMSX painted a frame only every
+		// 100 ms, so most of RetroArch's frames repeated an old picture
+		// (Tatsuya79: 30 fps under frame advance, and the input lag)
+		// (except when the frontend doesn't want pictures now).
+		paintFrame = !libretroNoVideo;
+#endif
 	} else if (throttleManager.isThrottled()) {
 		// Note: min/maxFrameSkip control the number of skipped frames, but
 		//       for every series of skipped frames there is also one painted
@@ -239,6 +276,9 @@ void PixelRenderer::frameStart(EmuTime time)
 
 void PixelRenderer::frameEnd(EmuTime time)
 {
+#ifdef OPENMSX_LIBRETRO
+	resumeLoadedFrame();
+#endif
 	if (renderFrame) {
 		// Render changes from this last frame.
 		sync(time, true);
@@ -262,6 +302,11 @@ void PixelRenderer::frameEnd(EmuTime time)
 			lastPaintTime = time2;
 		}
 	}
+#ifdef OPENMSX_LIBRETRO
+	if (pacesLibretro()) {
+		libretroFrameEnd(vdp.getMotherBoard(), vdp.getTicksPerFrame());
+	}
+#endif
 	if (vdp.getMotherBoard().isActive() &&
 	    !vdp.getMotherBoard().isFastForwarding()) {
 		eventDistributor.distributeEvent(FinishFrameEvent(
@@ -270,6 +315,18 @@ void PixelRenderer::frameEnd(EmuTime time)
 			!paintFrame));
 	}
 }
+
+#ifdef OPENMSX_LIBRETRO
+void PixelRenderer::libretroDisplayEnd(EmuTime time)
+{
+	resumeLoadedFrame();
+	if (renderFrame) {
+		sync(time, true);
+		rasterizer->libretroPresent(time);
+	}
+	if (pacesLibretro()) libretroDisplayDone(vdp.getMotherBoard());
+}
+#endif
 
 void PixelRenderer::updateHorizontalScrollLow(
 	uint8_t scroll, EmuTime time)
@@ -576,6 +633,9 @@ void PixelRenderer::updateWindow(bool /*enabled*/, EmuTime /*time*/)
 
 void PixelRenderer::sync(EmuTime time, bool force)
 {
+#ifdef OPENMSX_LIBRETRO
+	resumeLoadedFrame();
+#endif
 	if (!renderFrame) return;
 
 	// Synchronisation is done in two phases:

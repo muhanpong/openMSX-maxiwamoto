@@ -120,6 +120,23 @@ public:
 	void mute();
 	void unmute();
 
+	/** Does anything listen to the generated samples? When not, devices
+	 * can omit the calculations that only affect those samples (they must
+	 * still update their internal state).
+	 */
+	[[nodiscard]] bool isOutputUsed() const {
+		return (muteCount == 0) || recorder;
+	}
+
+	/** While set, sound chips whose synthesis can't be observed by the
+	 * emulated machine stand still, see SoundDevice::isSynthesisOptional().
+	 * Used to quickly show some moment in the past (see ReverseManager).
+	 * Afterwards those chips are no longer in the correct state, so the
+	 * machine must not be used to continue emulation with sound.
+	 */
+	void setSkipSynthesis(bool skip) { skipSynthesis = skip; }
+	[[nodiscard]] bool isSkipSynthesis() const { return skipSynthesis; }
+
 	// Called by Mixer or SoundDriver
 
 	/** Set new fragment size and sample frequency.
@@ -200,6 +217,7 @@ private:
 	unsigned synchronousCounter = 0;
 
 	unsigned muteCount = 1; // start muted
+	bool skipSynthesis = false;
 	float tl0, tr0; // internal DC-filter state
 };
 

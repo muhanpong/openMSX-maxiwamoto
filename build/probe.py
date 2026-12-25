@@ -213,6 +213,11 @@ class TargetSystem(object):
 		if self.platform == 'android':
 			binaryPath = self.outDir + '/' + makeName + '.so'
 			ldflags += ' -shared -Wl,--no-undefined'
+		elif self.platform == 'libounce':
+			# Switch 2: the libraries call POSIX functions libounce lacks,
+			# which the core itself brings (src/libretro/LibounceStubs.cc);
+			# the workflow checks the core's undefined symbols instead
+			ldflags += ' -Wl,--unresolved-symbols=ignore-all'
 
 		compileCommand = CompileCommand.fromLine(self.compileCommandStr, cflags)
 		linkCommand = LinkCommand.fromLine(self.compileCommandStr, objectPath + ' ' + ldflags)

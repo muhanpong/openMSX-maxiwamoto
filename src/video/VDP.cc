@@ -1376,6 +1376,7 @@ void VDP::execCpuVramDummy(EmuTime time)
 	// it spends the memory cycle on a read of 0x1FFFF. Nothing is latched and
 	// the VRAM pointer does not move; the only thing that shows is that the
 	// command engine does not get the slot either.
+	cmdEngine->sync(time);
 	cmdEngine->stealAccessSlot(time);
 }
 

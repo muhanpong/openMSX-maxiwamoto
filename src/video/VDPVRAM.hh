@@ -523,15 +523,18 @@ public:
 
 		address |= bank;
 
-		// We should still sync with cmdEngine, even if the VRAM already
-		// contains the value we're about to write (e.g. it's possible
-		// syncing with cmdEngine changes that value, and this write
-		// restores it again). This fixes bug:
+		// Sync with cmdEngine, whatever the address: stealAccessSlot()
+		// below discards the progress of a command that isn't synced yet.
+		// So this is also needed outside the VRAM the command works on,
+		// e.g. in another V9968 bank. It has to happen before the write,
+		// so that VRAM changes (and what the renderer sees of them) stay
+		// ordered in time.
+		//
+		// And also when the VRAM already contains the value we're about
+		// to write (e.g. it's possible syncing with cmdEngine changes
+		// that value, and this write restores it again). This fixes bug:
 		//   [2844043] Hinotori - Firebird small graphics corruption
-		if (cmdReadWindow .isInside(address) ||
-		    cmdWriteWindow.isInside(address)) {
-			cmdEngine->sync(time);
-		}
+		cmdEngine->sync(time);
 		writeCommon(address, value, time);
 
 		cmdEngine->stealAccessSlot(time);
@@ -550,9 +553,8 @@ public:
 		assert(vdp.isInsideFrame(time));
 
 		address = (address & sizeMask) | (address & bankMask);
-		if (cmdWriteWindow.isInside(address)) {
-			cmdEngine->sync(time);
-		}
+		// Not only when a command writes to this address, see cpuWrite().
+		cmdEngine->sync(time);
 		cmdEngine->stealAccessSlot(time);
 
 		#ifdef DEBUG

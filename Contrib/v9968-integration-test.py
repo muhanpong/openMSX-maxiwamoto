@@ -189,6 +189,28 @@ def main():
         assert [int(e.command(f'debug read {{VDP regs}} {r}')) for r in (28,29,30)]==[0,0,0]
         regs({21:0})
         results.append('VRAM banks address 4 MiB and survive save/load')
+        # CPU accesses take slots from a running command, but must not undo its
+        # progress, whichever bank they go to and whether they read or write.
+        def commandWithCpuAccess(bank,read):
+            # B accesses to port 98h, then look at CE (S#2); count the rounds.
+            access='db 98' if read else 'd3 98'
+            blob('memory',0xc180,bytes.fromhex(
+                f'f3 21 00 00 06 10 {access} 10 fc 23 db 99 0f 38 f4'
+                ' 22 06 c0 3e 01 32 08 c0 18 fe'))
+            blob('memory',0xc006,bytes(3))
+            e.command('set pause on')
+            regs({0:6,14:15,15:2,28:bank,30:0})
+            e.command(f'debug write ioports 0x99 0;debug write ioports 0x99 {0 if read else 0x40}')
+            regs({36:0,37:0,38:0,39:0,40:0,41:1,42:128,43:0,44:0x11,45:0,46:0xc0})
+            e.command('reg PC 0xc180;set pause off');e.advance(.5)
+            lo,hi,done=(int(e.command(f'debug read memory {a}')) for a in (0xc006,0xc007,0xc008))
+            assert done,f'command never ended, bank {bank}'
+            return lo+256*hi
+        rounds={(bank,rd):commandWithCpuAccess(bank,rd) for rd in (False,True) for bank in (0,1,15)}
+        same=rounds[0,False]
+        assert all(abs(n-same)<=max(2,same//10) for n in rounds.values()),rounds
+        regs({15:0,14:0,28:0})
+        results.append('CPU VRAM access in any bank does not stall a command')
         # The line interrupt only matches screen lines -1 to 233.
         def lineMatch(line):
             blob('memory',0xc160,bytes.fromhex('f3 db 99 af 32 05 c0 db 99 e6 01 28 fa 32 05 c0 18 fe'))

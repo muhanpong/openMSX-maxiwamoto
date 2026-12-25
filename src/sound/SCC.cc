@@ -144,6 +144,7 @@ SCC::~SCC()
 
 void SCC::powerUp(EmuTime time)
 {
+	drainSound();
 	// Power on values, tested by enen (log from IRC #openmsx):
 	//
 	//  <enen>    wouter_: i did an scc poweron values test, deform=0,
@@ -179,6 +180,7 @@ void SCC::powerUp(EmuTime time)
 
 void SCC::reset(EmuTime time)
 {
+	drainSound();
 	if (currentMode != Mode::Real) {
 		setMode(Mode::Compatible);
 	}
@@ -189,6 +191,7 @@ void SCC::reset(EmuTime time)
 
 void SCC::setMode(Mode newMode)
 {
+	drainSound();
 	if (currentMode == Mode::Real) {
 		assert(newMode == Mode::Real);
 	} else {
@@ -199,6 +202,7 @@ void SCC::setMode(Mode newMode)
 
 uint8_t SCC::readMem(uint8_t addr, EmuTime time)
 {
+	drainSound();
 	// Deform-register locations:
 	//   SCC_Real:       0xE0..0xFF
 	//   SCC_Compatible: 0xC0..0xDF
@@ -212,6 +216,7 @@ uint8_t SCC::readMem(uint8_t addr, EmuTime time)
 
 uint8_t SCC::peekMem(uint8_t address, EmuTime time) const
 {
+	drainSound();
 	switch (currentMode) {
 	case Mode::Real:
 		if (address < 0x80) {
@@ -271,6 +276,7 @@ uint8_t SCC::readWave(unsigned channel, unsigned address, EmuTime time) const
 
 uint8_t SCC::debugRead(unsigned address, EmuTime time) const
 {
+	drainSound();
 	if (address < 0xA0) {
 		// read wave form 1..5
 		return readWave(address >> 5, address, time);
@@ -307,8 +313,19 @@ uint8_t SCC::getFreqVol(unsigned address) const
 
 void SCC::writeMem(uint8_t address, uint8_t value, EmuTime time)
 {
-	updateStream(time);
+	if (anyObservers()) {
+		// these must be called from the main thread
+		updateStream(time);
+		writeMemDirect(address, value, time);
+	} else {
+		updateStreamAndPost(time, [this, address, value, time] {
+			writeMemDirect(address, value, time);
+		});
+	}
+}
 
+void SCC::writeMemDirect(uint8_t address, uint8_t value, EmuTime time)
+{
 	switch (currentMode) {
 	case Mode::Real:
 		if (address < 0x80) {
@@ -541,6 +558,7 @@ uint8_t SCC::Debuggable::read(unsigned address, EmuTime time)
 void SCC::Debuggable::write(unsigned address, uint8_t value, EmuTime time)
 {
 	auto& scc = OUTER(SCC, debuggable);
+	scc.drainSound();
 	if (address < 0xA0) {
 		// write wave form 1..5
 		unsigned channel = address >> 5;

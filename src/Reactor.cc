@@ -31,8 +31,10 @@
 #include "RTScheduler.hh"
 #include "RomDatabase.hh"
 #include "RomInfo.hh"
+#include "SaveWriter.hh"
 #include "StateChangeDistributor.hh"
 #include "SymbolManager.hh"
+#include "TclArgParser.hh"
 #include "TclCallbackMessages.hh"
 #include "TclObject.hh"
 #include "UserSettings.hh"
@@ -151,6 +153,15 @@ public:
 	void tabCompletion(std::vector<std::string>& tokens) const override;
 private:
 	Reactor& reactor;
+};
+
+class StoreMachineStatusCommand final : public Command
+{
+public:
+	explicit StoreMachineStatusCommand(CommandController& commandController);
+	void execute(std::span<const TclObject> tokens, TclObject& result) override;
+	[[nodiscard]] std::string help(std::span<const TclObject> tokens) const override;
+	void tabCompletion(std::vector<std::string>& tokens) const override;
 };
 
 class RestoreMachineCommand final : public Command
@@ -275,6 +286,8 @@ void Reactor::init()
 		*globalCommandController, *this);
 	storeMachineCommand = std::make_unique<StoreMachineCommand>(
 		*globalCommandController, *this);
+	storeMachineStatusCommand = std::make_unique<StoreMachineStatusCommand>(
+		*globalCommandController);
 	restoreMachineCommand = std::make_unique<RestoreMachineCommand>(
 		*globalCommandController, *this);
 	setupCommand = std::make_unique<SetupCommand>(
@@ -1050,7 +1063,12 @@ void StoreMachineCommand::execute(std::span<const TclObject> tokens, TclObject& 
 
 	const auto& board = *reactor.getMachine(machineID);
 
+#ifdef OPENMSX_LIBRETRO
+	// Compressing and writing takes longer than the game can stand still.
+	XmlOutputArchive out(filename, XmlOutputArchive::InBackground{});
+#else
 	XmlOutputArchive out(filename);
+#endif
 	out.serialize("machine", board);
 	out.close();
 	result = filename;
@@ -1070,6 +1088,49 @@ void StoreMachineCommand::tabCompletion(std::vector<std::string>& tokens) const
 }
 
 
+// class StoreMachineStatusCommand
+
+StoreMachineStatusCommand::StoreMachineStatusCommand(
+	CommandController& commandController_)
+	: Command(commandController_, "store_machine_status")
+{
+}
+
+void StoreMachineStatusCommand::execute(std::span<const TclObject> tokens, TclObject& result)
+{
+	bool wait = false;
+	std::array info = {flagArg("-wait", wait)};
+	auto arguments = parseTclArgs(getInterpreter(), tokens.subspan<1>(), info);
+	if (arguments.size() > 1) throw SyntaxError();
+	if (arguments.empty()) {
+		if (!wait) throw SyntaxError();
+		SaveWriter::waitAll();
+		return;
+	}
+	const auto& filename = arguments[0].getString();
+	auto status = wait ? SaveWriter::wait(filename) : SaveWriter::getResult(filename);
+	using enum SaveWriter::State;
+	if (status.state == FAILED) throw CommandException(status.error);
+	result = (status.state == WRITING) ? "writing" : "done";
+}
+
+std::string StoreMachineStatusCommand::help(std::span<const TclObject> /*tokens*/) const
+{
+	return
+		"store_machine_status [-wait] <filename>  'writing' while the last 'store_machine' to this file is\n"
+		"                                         still being written in the background, 'done' after that.\n"
+		"                                         An error when the file could not be written.\n"
+		"store_machine_status -wait               Wait till all files are written.\n";
+}
+
+void StoreMachineStatusCommand::tabCompletion(std::vector<std::string>& tokens) const
+{
+	using namespace std::literals;
+	static constexpr std::array options = {"-wait"sv};
+	completeFileName(tokens, userFileContext(), options);
+}
+
+
 // class RestoreMachineCommand
 
 RestoreMachineCommand::RestoreMachineCommand(
@@ -1085,6 +1146,7 @@ void RestoreMachineCommand::execute(std::span<const TclObject> tokens,
 	checkNumArgs(tokens, 2, Prefix{1}, "filename");
 	auto newBoard = reactor.createEmptyMotherBoard();
 
+	SaveWriter::wait(tokens[1].getString()); // might still be writing it
 	const auto filename = FileOperations::expandTilde(std::string(tokens[1].getString()));
 
 	try {

@@ -182,6 +182,7 @@ private:
 	// SoundDevice
 	void generateChannels(std::span<float*> bufs, unsigned num) override;
 	[[nodiscard]] bool isSynthesisOptional() const override { return true; }
+	[[nodiscard]] bool supportsSoundThread() const override { return true; }
 	[[nodiscard]] float getAmplificationFactorImpl() const override;
 
 	// Observer<Setting>
@@ -209,7 +210,16 @@ private:
 	std::array<uint8_t, 16> regs;
 	float outputFreq;
 	bool isAY8910;
-	bool doDetune;
+
+	// Copies for generateChannels(), which possibly runs on another thread
+	uint8_t soundEnable = 0; // regs[AY_ENABLE]
+	struct Detune { // the settings above
+		float vibratoPercent;
+		float vibratoFrequency;
+		float detunePercent;
+		float detuneFrequency;
+		bool enabled;
+	} detune;
 };
 
 SERIALIZE_CLASS_VERSION(AY8910::Generator, 2);

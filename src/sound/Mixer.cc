@@ -70,6 +70,14 @@ Mixer::Mixer(Reactor& reactor_, CommandController& commandController_)
 		newValue = (val == 0) ? 0 : std::clamp(val, 11025, 48000);
 	});
 
+#ifdef OPENMSX_LIBRETRO
+	// Only LibretroSoundDriver: its samples are not used before
+	// MSXMixer::drain(), see retro_run().
+	soundThreadSetting.emplace(
+		commandController, "sound_thread",
+		"calculate the sound chips on a separate thread", false);
+#endif
+
 	muteSetting       .attach(*this);
 	frequencySetting  .attach(*this);
 	samplesSetting    .attach(*this);
@@ -203,6 +211,7 @@ void Mixer::update(const Setting& setting) noexcept
 			unmute();
 		}
 	} else if (&setting == one_of(&samplesSetting, &soundDriverSetting, &frequencySetting)) {
+		for (auto& m : msxMixers) m->drain(); // may be using the driver
 		reloadDriver();
 		muteHelper();
 	} else {

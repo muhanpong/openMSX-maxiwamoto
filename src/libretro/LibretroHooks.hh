@@ -35,9 +35,9 @@ void libretroDisplayDone(MSXMotherBoard& motherBoard);
 
 /** True while retro_unserialize builds the machine of a savestate and drops
   * the one it replaces (run-ahead does it every frame or input change):
-  * the SRAMs (an RTC's CMOS, a game's saves) are neither read from nor
-  * written to their files then; the state holds their content, and the
-  * machine that goes is a timeline left behind. */
+  * the SRAMs and flash chips (an RTC's CMOS, a game's saves) are neither read
+  * from nor written to their files then; the state holds their content, and
+  * the machine that goes is a timeline left behind. */
 [[nodiscard]] bool libretroStateLoad();
 
 /** The same for 'reverse goto', which does this for every step of a rewind:

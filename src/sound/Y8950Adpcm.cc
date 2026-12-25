@@ -111,6 +111,7 @@ void Y8950Adpcm::restart(PlayData& pd) const
 void Y8950Adpcm::sync(EmuTime time)
 {
 	if (isPlaying()) { // optimization, also correct without this test
+		y8950.drainSound(); // at the end of the sample this changes 'reg7'
 		auto ticks = narrow_cast<unsigned>(clock.getTicksTill(time));
 		for (unsigned i = 0; isPlaying() && (i < ticks); ++i) {
 			(void)calcSample(true); // ignore result

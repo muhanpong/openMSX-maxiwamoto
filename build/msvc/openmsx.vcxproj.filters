@@ -462,6 +462,9 @@
     <ClCompile Include="$(OpenMSXSrcDir)\file\FileOperations.cc">
       <Filter>file</Filter>
     </ClCompile>
+    <ClCompile Include="$(OpenMSXSrcDir)\file\SaveWriter.cc">
+      <Filter>file</Filter>
+    </ClCompile>
     <ClCompile Include="$(OpenMSXSrcDir)\file\FilePool.cc">
       <Filter>file</Filter>
     </ClCompile>
@@ -1144,6 +1147,9 @@
       <Filter>sound</Filter>
     </ClCompile>
     <ClCompile Include="$(OpenMSXSrcDir)\sound\SoundDevice.cc">
+      <Filter>sound</Filter>
+    </ClCompile>
+    <ClCompile Include="$(OpenMSXSrcDir)\sound\SoundThread.cc">
       <Filter>sound</Filter>
     </ClCompile>
     <ClCompile Include="$(OpenMSXSrcDir)\sound\VLM5030.cc">
@@ -2087,6 +2093,9 @@
     <None Include="$(OpenMSXSrcDir)\file\FileOperations.hh">
       <Filter>file</Filter>
     </None>
+    <None Include="$(OpenMSXSrcDir)\file\SaveWriter.hh">
+      <Filter>file</Filter>
+    </None>
     <None Include="$(OpenMSXSrcDir)\file\FilePool.hh">
       <Filter>file</Filter>
     </None>
@@ -2820,6 +2829,9 @@
       <Filter>sound</Filter>
     </None>
     <None Include="$(OpenMSXSrcDir)\sound\SoundDevice.hh">
+      <Filter>sound</Filter>
+    </None>
+    <None Include="$(OpenMSXSrcDir)\sound\SoundThread.hh">
       <Filter>sound</Filter>
     </None>
     <None Include="$(OpenMSXSrcDir)\sound\SoundDriver.hh">

@@ -83,6 +83,7 @@ public:
 	void setStatus(uint8_t flags);
 	void resetStatus(uint8_t flags);
 	[[nodiscard]] uint8_t peekRawStatus() const;
+	using ResampledSoundDevice::drainSound;
 
 	template<typename Archive>
 	void serialize(Archive& ar, unsigned version);
@@ -91,6 +92,9 @@ private:
 	// SoundDevice
 	[[nodiscard]] float getAmplificationFactorImpl() const override;
 	void generateChannels(std::span<float*> bufs, unsigned num) override;
+	[[nodiscard]] bool supportsSoundThread() const override { return true; }
+
+	void writeRegDirect(uint8_t rg, uint8_t data, EmuTime time);
 
 	void keyOn_BD();
 	void keyOn_SD();

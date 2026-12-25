@@ -62,6 +62,12 @@ public:
 	[[nodiscard]] IntegerSetting& getMasterVolume() { return masterVolume; }
 	[[nodiscard]] BooleanSetting& getMuteSetting() { return muteSetting; }
 
+	/** Calculate the sound on another thread? See MSXMixer::updateStream().
+	  * Only for sound drivers that can handle this, otherwise a nullptr. */
+	[[nodiscard]] BooleanSetting* getSoundThreadSetting() {
+		return soundThreadSetting ? &*soundThreadSetting : nullptr;
+	}
+
 private:
 	void reloadDriver();
 	void muteHelper();
@@ -81,6 +87,7 @@ private:
 	IntegerSetting masterVolume;
 	IntegerSetting frequencySetting;
 	IntegerSetting samplesSetting;
+	std::optional<BooleanSetting> soundThreadSetting;
 
 	int muteCount = 0;
 };

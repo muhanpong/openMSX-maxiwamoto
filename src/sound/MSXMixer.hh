@@ -6,6 +6,7 @@
 #include "InfoTopic.hh"
 #include "Mixer.hh"
 #include "Schedulable.hh"
+#include "SoundThread.hh"
 
 #include "Observer.hh"
 #include "Subject.hh"
@@ -93,6 +94,36 @@ public:
 	 */
 	void updateStream(EmuTime time);
 
+	// With the 'sound_thread' setting the sound chips do their calculations
+	// on another thread. Then updateStream() doesn't calculate anything, it
+	// only posts that work. From there on the state of a chip that's needed
+	// to generate sound belongs to that thread. To access it:
+	//  - post() the operation, then it's executed at the right moment
+	//    between the calculations, or
+	//  - call drain() first, that waits till all calculations are done.
+	// Without the thread post() directly executes and drain() does nothing.
+
+	/** Execute an operation after the already posted calculations. */
+	template<typename F> void post(F f)
+	{
+		if (threadActive && !SoundThread::isCurrent()) {
+			soundThread->post(f);
+		} else {
+			f();
+		}
+	}
+
+	/** Wait till all posted calculations and operations are done. */
+	void drain() const
+	{
+		if (threadActive && !SoundThread::isCurrent()) soundThread->drain();
+	}
+
+	/** Decide (again) whether the sound thread can be used. Must be called
+	  * when the result of SoundDevice::supportsSoundThread() changes.
+	  */
+	void updateThreading();
+
 	/**
 	 * Used by SoundDevice::setSoftwareVolume()
 	 */
@@ -134,7 +165,7 @@ public:
 	 * Afterwards those chips are no longer in the correct state, so the
 	 * machine must not be used to continue emulation with sound.
 	 */
-	void setSkipSynthesis(bool skip) { skipSynthesis = skip; }
+	void setSkipSynthesis(bool skip) { drain(); skipSynthesis = skip; }
 	[[nodiscard]] bool isSkipSynthesis() const { return skipSynthesis; }
 
 	// Called by Mixer or SoundDriver
@@ -173,6 +204,7 @@ private:
 	void updateMasterVolume();
 	void reschedule();
 	void reschedule2();
+	void render(unsigned count, EmuTime time);
 	void generate(std::span<StereoFloat> output, EmuTime time);
 
 	// Schedulable
@@ -203,7 +235,12 @@ private:
 	SpeedManager& speedManager;
 	ThrottleManager& throttleManager;
 
-	DynamicClock prevTime;
+	DynamicClock prevTime; // owned by the sound thread (when active)
+	DynamicClock postedTime; // same, but includes the not yet executed work
+
+	std::unique_ptr<SoundThread> soundThread;
+	bool threadActive = false;
+	unsigned samplesSinceKick = 0;
 
 	struct SoundDeviceInfoTopic final : InfoTopic {
 		explicit SoundDeviceInfoTopic(InfoCommand& machineInfoCommand);

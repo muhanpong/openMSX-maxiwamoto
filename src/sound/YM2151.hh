@@ -69,6 +69,7 @@ public:
 	void serialize(Archive& ar, unsigned version);
 
 private:
+	void writeRegDirect(uint8_t r, uint8_t v, EmuTime time);
 	// a single operator
 	struct YM2151Operator {
 		template<typename Archive>
@@ -130,6 +131,7 @@ private:
 	// SoundDevice
 	void generateChannels(std::span<float*> bufs, unsigned num) override;
 	[[nodiscard]] bool isSynthesisOptional() const override { return true; }
+	[[nodiscard]] bool supportsSoundThread() const override { return true; }
 
 	void callback(uint8_t flag) override;
 	void setStatus(uint8_t flags);

@@ -466,6 +466,7 @@
     <ClCompile Include="$(OpenMSXSrcDir)\file\FileContext.cc" />
     <ClCompile Include="$(OpenMSXSrcDir)\file\Filename.cc" />
     <ClCompile Include="$(OpenMSXSrcDir)\file\FileOperations.cc" />
+    <ClCompile Include="$(OpenMSXSrcDir)\file\SaveWriter.cc" />
     <ClCompile Include="$(OpenMSXSrcDir)\file\FilePool.cc" />
     <ClCompile Include="$(OpenMSXSrcDir)\file\FilePoolCore.cc" />
     <ClCompile Include="$(OpenMSXSrcDir)\file\GZFileAdapter.cc" />
@@ -723,6 +724,7 @@
     <ClCompile Include="$(OpenMSXSrcDir)\sound\SN76489.cc" />
     <ClCompile Include="$(OpenMSXSrcDir)\sound\SNPSG.cc" />
     <ClCompile Include="$(OpenMSXSrcDir)\sound\SoundDevice.cc" />
+    <ClCompile Include="$(OpenMSXSrcDir)\sound\SoundThread.cc" />
     <ClCompile Include="$(OpenMSXSrcDir)\sound\VLM5030.cc" />
     <ClCompile Include="$(OpenMSXSrcDir)\sound\WavAudioInput.cc" />
     <ClCompile Include="$(OpenMSXSrcDir)\sound\WavWriter.cc" />
@@ -1102,6 +1104,7 @@
     <None Include="$(OpenMSXSrcDir)\file\FileNotFoundException.hh" />
     <None Include="$(OpenMSXSrcDir)\file\Filename.hh" />
     <None Include="$(OpenMSXSrcDir)\file\FileOperations.hh" />
+    <None Include="$(OpenMSXSrcDir)\file\SaveWriter.hh" />
     <None Include="$(OpenMSXSrcDir)\file\FilePool.hh" />
     <None Include="$(OpenMSXSrcDir)\file\FilePoolCore.hh" />
     <None Include="$(OpenMSXSrcDir)\file\GZFileAdapter.hh" />
@@ -1375,6 +1378,7 @@
     <None Include="$(OpenMSXSrcDir)\sound\SN76489.hh" />
     <None Include="$(OpenMSXSrcDir)\sound\SNPSG.hh" />
     <None Include="$(OpenMSXSrcDir)\sound\SoundDevice.hh" />
+    <None Include="$(OpenMSXSrcDir)\sound\SoundThread.hh" />
     <None Include="$(OpenMSXSrcDir)\sound\SoundDriver.hh" />
     <None Include="$(OpenMSXSrcDir)\sound\VLM5030.hh" />
     <None Include="$(OpenMSXSrcDir)\sound\WavAudioInput.hh" />

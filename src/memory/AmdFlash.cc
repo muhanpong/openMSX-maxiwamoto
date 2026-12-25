@@ -18,10 +18,14 @@
 #include "narrow.hh"
 #include "one_of.hh"
 #include "ranges.hh"
+#include "SaveWriter.hh"
 #include "serialize.hh"
 #include "serialize_stl.hh"
 #include "strCat.hh"
 #include "xrange.hh"
+#ifdef OPENMSX_LIBRETRO
+#include "LibretroHooks.hh"
+#endif
 
 #include <zlib.h>
 
@@ -94,7 +98,16 @@ AmdFlash::AmdFlash(const std::string& name, const ValidatedChip& validatedChip,
 		ram = std::make_unique<SRAM>(
 			name, "flash rom", writableSize, config, SRAM::DontLoadTag{});
 	}
-	const bool loaded = ram && loadPersistent();
+	// The content comes from the state that is loaded next (libretro core: a
+	// step of 'reverse goto', or a savestate). That includes 'modifiedSectors'.
+	const bool stateFollows = [] {
+#ifdef OPENMSX_LIBRETRO
+		return libretroStateLoad() || libretroSnapshotLoad;
+#else
+		return false;
+#endif
+	}();
+	const bool loaded = ram && !stateFollows && loadPersistent();
 	if (readOnlySize) {
 		// If some part of the flash is read-only we require a ROM
 		// constructor parameter.
@@ -104,7 +117,7 @@ AmdFlash::AmdFlash(const std::string& name, const ValidatedChip& validatedChip,
 	std::unique_ptr<Rom> rom_;
 	if (const bool needsInitialContent = !loaded || std::ranges::any_of(sectors,
 		[&](const Sector& s) { return !s.writeProtect && !modifiedSectors[s.index]; });
-	    !rom && needsInitialContent) {
+	    !rom && needsInitialContent && !stateFollows) {
 		// Without a ROM constructor parameter, load initial content for
 		// sectors that have no persistent modifications. This
 		// represents the original content of the flash when the device
@@ -172,7 +185,15 @@ AmdFlash::AmdFlash(const std::string& name, const ValidatedChip& validatedChip,
 AmdFlash::~AmdFlash()
 {
 	persistentSync.cancelRT();
+#ifdef OPENMSX_LIBRETRO
+	// Same as SRAM: a machine that was replaying, or that a savestate
+	// replaces, is a timeline left behind. Compressing the whole chip for
+	// each step of a rewind took most of the time of that step. The machine
+	// that replaces it is marked dirty by serialize(), so that one is saved.
+	if (libretroStateLoad() || libretroReplayDrop) return;
+#endif
 	try {
+		finishBackgroundSave(true);
 		if (persistenceDirty) savePersistent();
 	} catch (const std::exception& e) {
 		// Destruction must not terminate the emulator on allocation or other
@@ -345,6 +366,7 @@ bool AmdFlash::loadSparsePersistent(File& file)
 
 bool AmdFlash::loadPersistent()
 {
+	SaveWriter::waitAll(); // may still be writing the file of a previous machine
 	const auto& context = deviceConfig.getFileContext();
 	const auto legacy = deviceConfig.getChildData("sramname", "");
 	const std::array filenames = {persistentFilename(),
@@ -383,7 +405,34 @@ void AmdFlash::markModified(const Sector& sector)
 	schedulePersistentSave();
 }
 
-bool AmdFlash::savePersistent()
+// Returns false while the file is still being written. When that failed the
+// data is marked dirty again.
+bool AmdFlash::finishBackgroundSave(bool wait)
+{
+	if (backgroundSave.empty()) return true;
+	auto result = wait ? SaveWriter::wait(backgroundSave)
+	                   : SaveWriter::getResult(backgroundSave);
+	using enum SaveWriter::State;
+	if (result.state == WRITING) return false;
+	backgroundSave.clear();
+	if (result.state == FAILED) persistenceDirty = true;
+	return true;
+}
+
+// Returns whether everything is on disk, so false means: call again later.
+bool AmdFlash::periodicSave()
+{
+	if (!finishBackgroundSave(false)) return false;
+	if (!persistenceDirty) return true;
+#ifdef OPENMSX_LIBRETRO
+	savePersistent(true);
+	return false;
+#else
+	return savePersistent();
+#endif
+}
+
+bool AmdFlash::savePersistent(bool inBackground)
 {
 	const auto filename = persistentFilename();
 	std::string temporary;
@@ -399,6 +448,16 @@ bool AmdFlash::savePersistent()
 			}
 		}
 		const auto path = deviceConfig.getFileContext().resolveCreate(filename);
+		if (inBackground) {
+			// SaveWriter also keeps the good save till the new one is complete.
+			XmlOutputArchive out(path, XmlOutputArchive::InBackground{});
+			out.serialize("flash", saved);
+			out.close();
+			backgroundSave = path;
+			persistenceDirty = false;
+			persistenceSaveFailed = false;
+			return true;
+		}
 		auto file = FileOperations::openUniqueFile(std::string(FileOperations::getDirName(path)), temporary);
 		if (!file) throw FileException("Couldn't create temporary Flash data");
 		file.reset();

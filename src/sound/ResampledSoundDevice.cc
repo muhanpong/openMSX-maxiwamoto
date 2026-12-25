@@ -52,6 +52,7 @@ void ResampledSoundDevice::update(const Setting& setting) noexcept
 {
 	(void)setting;
 	assert(&setting == &resampleSetting);
+	drainSound();
 	createResampler();
 }
 

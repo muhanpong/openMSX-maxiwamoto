@@ -378,7 +378,9 @@ void CassettePlayer::setState(State newState, const Filename& newImage,
 	}
 
 	// actually switch state
+	drainSound();
 	state = newState;
+	soundThreadSupportChanged();
 	setImageName(newImage);
 
 	// stuff for entering the new state
@@ -838,6 +840,7 @@ void CassettePlayer::serialize(Archive& ar, unsigned version)
 		}
 		sync(time);
 		updateLoadingState(time);
+		soundThreadSupportChanged();
 	}
 }
 INSTANTIATE_SERIALIZE_METHODS(CassettePlayer);

@@ -1340,6 +1340,8 @@ void SettingObserver::update(const Setting& setting) noexcept
 template<typename Archive>
 void MSXMotherBoard::serialize(Archive& ar, unsigned version)
 {
+	getMSXMixer().drain(); // from here on the sound chips stand still
+
 	// don't serialize:
 	//    machineID, userNames, availableDevices, addRemoveUpdate,
 	//    sharedStuffMap, msxCliComm, msxEventDistributor,

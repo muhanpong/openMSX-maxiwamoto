@@ -278,7 +278,7 @@ public:
 	  */
 	[[nodiscard]] uint8_t readPlanar(unsigned index) const {
 		assert(isEnabled());
-		index = ((index & 1) << 16) | ((index & 0x1FFFE) >> 1);
+		index = (index & 0x20000) | ((index & 1) << 16) | ((index & 0x1FFFE) >> 1);
 		unsigned addr = effectiveBaseMask & index;
 		return data[addr];
 	}

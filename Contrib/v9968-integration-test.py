@@ -127,6 +127,20 @@ def main():
         e.advance(.04);collision() # discard any flag raised while SP3 was set
         assert collision()
         results.append('Clearing SP3 restores the mode-2 sprite tables')
+        # Planar mode (screen 8) with the sprite tables above 128kB. The color table at the
+        # same address 128kB lower has IC=1, so a collision needs the color from above 128kB.
+        regs({21:0,0:0xe,5:0xef,6:0x4f,11:4});e.advance(.04)
+        blob('VRAM 4MB',0x07400,bytes([0x2f])*512)
+        blob('VRAM 4MB',0x27400,bytes([0x0f])*512)
+        blob('VRAM 4MB',0x27600,bytes([60,60,0,0])*2+bytes([216,0,0,0]))
+        blob('VRAM 4MB',0x27800,bytes([255])*32)
+        e.advance(.04);collision()
+        assert collision()
+        blob('VRAM 4MB',0x27400,bytes([0x2f])*512)
+        e.advance(.04);collision()
+        assert not collision()
+        regs({0:6,6:0xf,11:0,21:1})
+        results.append('Planar mode reads the sprite colors above 128kB')
         # Persist an interrupted RGB5 palette write, including the extended index.
         regs({20:0x90,16:200})
         e.command('debug write ioports 0x9a 31;debug write ioports 0x9a 7')

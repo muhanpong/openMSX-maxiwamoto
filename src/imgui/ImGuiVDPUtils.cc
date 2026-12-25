@@ -3,6 +3,9 @@
 #include "ImGuiUtils.hh"
 
 #include "GLUtil.hh"
+#include "MSXMotherBoard.hh"
+#include "VDP.hh"
+#include "VDPVRAM.hh"
 
 #include "narrow.hh"
 #include "ranges.hh"
@@ -16,8 +19,83 @@
 #include <cmath>
 #include <ranges>
 #include <string_view>
+#include <vector>
 
 namespace openmsx {
+
+// The main VDP first, the others sorted on name.
+[[nodiscard]] static std::vector<VDP*> getVDPs(const MSXMotherBoard& motherBoard)
+{
+	std::vector<VDP*> result;
+	for (auto* device : motherBoard.getDevices()) {
+		if (auto* vdp = dynamic_cast<VDP*>(device)) result.push_back(vdp);
+	}
+	std::ranges::sort(result, {}, [](const VDP* vdp) {
+		return std::pair(vdp->getName() != "VDP", vdp->getName());
+	});
+	return result;
+}
+
+[[nodiscard]] static VDP* findVDP(std::span<VDP* const> vdps, std::string_view name)
+{
+	if (vdps.empty()) return nullptr;
+	auto it = std::ranges::find(vdps, name, &VDP::getName);
+	return (it != vdps.end()) ? *it : vdps.front();
+}
+
+VDP* findVDP(MSXMotherBoard& motherBoard, std::string_view name)
+{
+	return findVDP(getVDPs(motherBoard), name);
+}
+
+VDP* selectVDP(MSXMotherBoard& motherBoard, std::string& name)
+{
+	auto vdps = getVDPs(motherBoard);
+	auto* current = findVDP(vdps, name);
+	if (vdps.size() < 2) return current;
+
+	auto label = [](const VDP& vdp) {
+		return strCat(vdp.getName(), " (", vdp.getVersionString(), ')');
+	};
+	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+	im::Combo("Show VDP", label(*current).c_str(), [&]{
+		for (auto* vdp : vdps) {
+			if (ImGui::Selectable(label(*vdp).c_str(), vdp == current)) {
+				name = vdp->getName();
+				current = vdp;
+			}
+		}
+	});
+	return current;
+}
+
+unsigned selectVramBank(const VDP& vdp, unsigned vdpBank, int& manualBank)
+{
+	auto numBanks = vdp.getVRAM().getNumBanks();
+	if (numBanks == 1) return 0;
+
+	auto follow = strCat("as VDP (", vdpBank, ')');
+	auto preview = (manualBank < 0) ? follow : strCat(manualBank);
+	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
+	im::Combo("VRAM bank", preview.c_str(), [&]{
+		if (ImGui::Selectable(follow.c_str(), manualBank < 0)) manualBank = -1;
+		for (auto i : xrange(int(numBanks))) {
+			if (ImGui::Selectable(strCat(i).c_str(), i == manualBank)) manualBank = i;
+		}
+	});
+	HelpMarker("The V9968 has 16 VRAM banks of 256kB. Show the bank that the VDP "
+	           "currently displays, or always the same bank. All addresses below "
+	           "are relative to the start of that bank.");
+	return (manualBank < 0) ? vdpBank : std::min(unsigned(manualBank), numBanks - 1);
+}
+
+std::span<const uint8_t> getVramBank(const VDP& vdp, unsigned bank)
+{
+	const auto& vram = vdp.getVRAM();
+	auto data = vram.getData();
+	if (vram.getNumBanks() == 1) return data;
+	return data.subspan(size_t(bank) << VRAMWindow::BANK_SHIFT, size_t(1) << VRAMWindow::BANK_SHIFT);
+}
 
 void overridableSettings(std::string_view title, std::string_view widestValue, bool& overrideAll,
                          std::initializer_list<OverridableSetting> settings,

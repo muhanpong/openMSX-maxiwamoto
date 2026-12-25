@@ -19,6 +19,26 @@ namespace gl { class Texture; }
 
 namespace openmsx {
 
+class MSXMotherBoard;
+class VDP;
+
+// The MSX VDP (TMS99x8 ... V9968) with this name. When there's none, fall back
+// to the main VDP (named "VDP"). Returns nullptr if there's no VDP at all.
+[[nodiscard]] VDP* findVDP(MSXMotherBoard& motherBoard, std::string_view name);
+
+// Same, but if there's more than one MSX VDP (e.g. the V9968 extension), first
+// draw a combo box to select one. 'name' isn't changed by the fallback, so the
+// selection comes back together with the extension.
+[[nodiscard]] VDP* selectVDP(MSXMotherBoard& motherBoard, std::string& name);
+
+// For VDPs with VRAM banks (V9968) draw a combo box to select the bank to show:
+// either follow the VDP, which uses 'vdpBank' (manualBank == -1), or a fixed
+// bank. Returns the selected bank (always 0 for VDPs without VRAM banks).
+[[nodiscard]] unsigned selectVramBank(const VDP& vdp, unsigned vdpBank, int& manualBank);
+
+// The content of one 256kB VRAM bank. For VDPs without VRAM banks: all VRAM.
+[[nodiscard]] std::span<const uint8_t> getVramBank(const VDP& vdp, unsigned bank);
+
 // The 'VDP settings' / 'Manual override' panel of the VDP viewers. Each row
 // shows a setting as the VDP uses it, a checkbox to override it, and an
 // editor for the manual value (only enabled while overridden).

@@ -34,6 +34,8 @@ public:
 
 private:
 	std::string title;
+	std::string vdpName = "VDP"; // which VDP to show
+	int manualBank = -1; // V9968 VRAM bank, -1 -> follow the VDP
 
 	int bitmapScrnMode = 0;
 	int bitmapPage = 0; // 0-3 or 0-1 depending on screen mode, -1 for all pages   TODO extended VRAM
@@ -61,6 +63,8 @@ private:
 
 	static constexpr auto persistentElements = std::tuple{
 		PersistentElement   {"show",           &ImGuiBitmapViewer::show},
+		PersistentElement   {"vdp",             &ImGuiBitmapViewer::vdpName},
+		PersistentElementMinMax{"vramBank",     &ImGuiBitmapViewer::manualBank, -1, 16},
 		PersistentElement   {"overrideAll",    &ImGuiBitmapViewer::overrideAll},
 		PersistentElement   {"overrideMode",   &ImGuiBitmapViewer::overrideMode},
 		PersistentElement   {"overridePage",   &ImGuiBitmapViewer::overridePage},

@@ -156,9 +156,9 @@ void ImGuiSpriteViewer::paint(MSXMotherBoard* motherBoard)
 
 	ImGui::SetNextWindowSize({748, 1010}, ImGuiCond_FirstUseEver);
 	im::Window(title.c_str(), &show, [&]{
-		auto* vdp = dynamic_cast<VDP*>(motherBoard->findDevice("VDP")); // TODO name based OK?
+		auto* vdp = selectVDP(*motherBoard, vdpName);
 		if (!vdp) return;
-		const auto& vram = vdp->getVRAM().getData();
+		auto vram = getVramBank(*vdp, selectVramBank(*vdp, vdp->getVRAMBanks().sprite, manualBank));
 
 		auto modeToStr = [](int mode) {
 			if (mode == 0) return "no sprites";
@@ -189,7 +189,7 @@ void ImGuiSpriteViewer::paint(MSXMotherBoard* motherBoard)
 		int vdpPatBase = vdp->getSpritePatternTableBase();
 		int vdpAttBase = vdp->getSpriteAttributeTableBase() & ~(attMult(vdpMode) - 1);
 
-		auto vramSize = std::min(vdp->getVRAM().getSize(), 0x20000u); // max 128kB
+		auto vramSize = std::min(vdp->getVRAM().getSize(), vdp->canEVR() ? 0x40000u : 0x20000u); // max 128kB, or 256kB per bank on V9968
 
 		auto palette = manager.palette->getPaletteWithTP(vdp);
 		// TODO? if (color0 < 16) palette[0] = palette[color0];
@@ -242,7 +242,7 @@ void ImGuiSpriteViewer::paint(MSXMotherBoard* motherBoard)
 			ImGui::Dummy(ImVec2(25, 1));
 			ImGui::SameLine();
 			im::Group([&]{
-				manager.palette->drawSelector();
+				manager.palette->drawSelector(vdp->getName());
 				ImGui::Separator();
 				zoomAndGridSettings(zoom, grid, gridColor);
 
@@ -266,7 +266,7 @@ void ImGuiSpriteViewer::paint(MSXMotherBoard* motherBoard)
 		                     : vdpLines;
 		int transparent  = manTrans ? manualTransparent  : vdpTransparent;
 
-		VramTable patTable(vram, vdp->hasEVR(), planar);
+		VramTable patTable(vram, vdp->canEVR(), planar);
 		if (mode == 3) {
 			patTable.setRegister(0x3FFFF, 0);
 		} else {
@@ -275,7 +275,7 @@ void ImGuiSpriteViewer::paint(MSXMotherBoard* motherBoard)
 			patTable.setIndexSize(11);
 		}
 
-		VramTable attTable(vram, vdp->hasEVR(), planar);
+		VramTable attTable(vram, vdp->canEVR(), planar);
 		if (mode == 3) {
 			unsigned attReg = (manAtt ? (manualAttBase | (attMult(manualMode) - 1)) : vdp->getSpriteAttributeTableBase()) >> 9;
 			attTable.setRegister(attReg, 9);

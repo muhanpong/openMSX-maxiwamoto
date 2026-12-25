@@ -2,8 +2,10 @@
 
 #include "ImGuiTraceViewer.hh"
 #include "ImGuiUtils.hh"
+#include "ImGuiVDPUtils.hh"
 
 #include "MSXMotherBoard.hh"
+#include "PostProcessor.hh"
 #include "RawFrame.hh"
 #include "VDP.hh"
 
@@ -221,8 +223,12 @@ ImGuiRasterViewer::TraceInfo& ImGuiRasterViewer::getTraceInfoFor(std::string_vie
 
 void ImGuiRasterViewer::paintDisplay(MSXMotherBoard& motherBoard)
 {
-	auto* vdp = dynamic_cast<VDP*>(motherBoard.findDevice("VDP")); // TODO name based OK?
+	auto* vdp = selectVDP(motherBoard, vdpName);
 	if (!vdp) return;
+	if (const auto* postProcessor = vdp->getPostProcessor();
+	    postProcessor && !postProcessor->needRender()) {
+		ImGui::TextUnformatted("Not the active video source (see the 'videosource' setting): the image isn't updated."sv);
+	}
 
 	EmuTime time = vdp->getCurrentTime();
 	const RawFrame* work = vdp->getWorkingFrame(time);

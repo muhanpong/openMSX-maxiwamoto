@@ -339,6 +339,9 @@ VDP::VDP(const DeviceConfig& config)
 	}
 	// V9968 (with the V58 bit): 4MB = 16 banks of 256kB, see R#28-R#30
 	vram = std::make_unique<VDPVRAM>(*this, vramSize * 1024, hasV58() ? 16 : 1, time);
+	if (hasEPAL()) {
+		extPaletteDebug = std::make_unique<ExtPaletteDebug>(*this);
+	}
 
 	compatibleMemoryTiming = config.getChildDataAsInt("timing", 0) != 0;
 
@@ -2430,6 +2433,35 @@ void VDP::PaletteDebug::write(unsigned address, uint8_t value, EmuTime time)
 	grb = (address & 1)
 	    ? uint16_t((grb & 0x0077) | ((value & 0x07) << 8))
 	    : uint16_t((grb & 0x0700) | ((value & 0x77) << 0));
+	vdp.setPalette(index, grb, time);
+}
+
+
+// class ExtPaletteDebug (V9968 only)
+
+VDP::ExtPaletteDebug::ExtPaletteDebug(VDP& vdp_)
+	: SimpleDebuggable(vdp_.getMotherBoard(),
+	                   vdp_.getName() + " palette 256",
+	                   "V9968 palette: 256 entries of 2 bytes, low byte first "
+	                   "(bit 14-10: green, bit 9-5: red, bit 4-0: blue).", 0x200)
+	, vdp(vdp_)
+{
+}
+
+uint8_t VDP::ExtPaletteDebug::read(unsigned address)
+{
+	uint16_t grb = vdp.getPalette(address / 2);
+	return (address & 1) ? narrow_cast<uint8_t>(grb >> 8)
+	                     : narrow_cast<uint8_t>(grb & 0xff);
+}
+
+void VDP::ExtPaletteDebug::write(unsigned address, uint8_t value, EmuTime time)
+{
+	unsigned index = address / 2;
+	uint16_t grb = vdp.getPalette(index);
+	grb = (address & 1)
+	    ? uint16_t((grb & 0x00ff) | ((value & 0x7f) << 8))
+	    : uint16_t((grb & 0x7f00) | value);
 	vdp.setPalette(index, grb, time);
 }
 

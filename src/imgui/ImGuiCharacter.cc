@@ -41,9 +41,9 @@ void ImGuiCharacter::paint(MSXMotherBoard* motherBoard)
 	if (!show || !motherBoard) return;
 	ImGui::SetNextWindowSize({692, 886}, ImGuiCond_FirstUseEver);
 	im::Window(title.c_str(), &show, [&]{
-		auto* vdp = dynamic_cast<VDP*>(motherBoard->findDevice("VDP")); // TODO name based OK?
+		auto* vdp = selectVDP(*motherBoard, vdpName);
 		if (!vdp) return;
-		const auto& vram = vdp->getVRAM().getData();
+		auto vram = getVramBank(*vdp, selectVramBank(*vdp, vdp->getVRAMBanks().bg, manualBank));
 
 		int vdpMode = [&] {
 			auto base = vdp->getDisplayMode().getBase();
@@ -80,7 +80,7 @@ void ImGuiCharacter::paint(MSXMotherBoard* motherBoard)
 		int vdpLines = vdp->getNumberOfLines();
 		int vdpColor0 = vdp->getTransparency() ? vdpBgCol
 		                                       : 16; // no replacement
-		auto vramSize = std::min(vdp->getVRAM().getSize(), 0x20000u); // max 128kB
+		auto vramSize = std::min(vdp->getVRAM().getSize(), vdp->canEVR() ? 0x40000u : 0x20000u); // max 128kB, or 256kB per bank on V9968
 		bool isMSX1 = vdp->isMSX1VDP();
 
 		bool manMode    = overrideAll || overrideMode;
@@ -153,7 +153,7 @@ void ImGuiCharacter::paint(MSXMotherBoard* motherBoard)
 			ImGui::Dummy(ImVec2(25, 1));
 			ImGui::SameLine();
 			im::Group([&]{
-				manager.palette->drawSelector();
+				manager.palette->drawSelector(vdp->getName());
 				ImGui::Separator();
 				zoomAndGridSettings(zoom, grid, gridColor);
 				ImGui::Checkbox("Name table overlay", &nameTableOverlay);
@@ -179,11 +179,11 @@ void ImGuiCharacter::paint(MSXMotherBoard* motherBoard)
 		int lines = manRows ? manualLines : vdpLines;
 		int color0 = manColor0 ? manualColor0 : vdpColor0;
 
-		VramTable patTable(vram, vdp->hasEVR());
+		VramTable patTable(vram, vdp->canEVR());
 		unsigned patReg = (manPat ? (manualPatBase | (patMult(manualMode) - 1)) : vdp->getPatternTableBase()) >> 11;
 		patTable.setRegister(patReg, 11);
 
-		VramTable colTable(vram, vdp->hasEVR());
+		VramTable colTable(vram, vdp->canEVR());
 		unsigned colReg = (manCol ? (manualColBase | (colMult(manualMode) - 1)) : vdp->getColorTableBase()) >> 6;
 		colTable.setRegister(colReg, 6);
 
@@ -193,7 +193,7 @@ void ImGuiCharacter::paint(MSXMotherBoard* motherBoard)
 			colTable.setRegister(0, 0);
 		}
 
-		VramTable namTable(vram, vdp->hasEVR());
+		VramTable namTable(vram, vdp->canEVR());
 		unsigned namReg = (manNam ? (manualNamBase | (namMult(manualMode) - 1)) : vdp->getNameTableBase()) >> 10;
 		namTable.setRegister(namReg, 10);
 		namTable.setIndexSize((mode == TEXT80) ? 12 : 10);

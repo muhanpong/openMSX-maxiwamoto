@@ -56,6 +56,7 @@ private:
 	std::vector<TraceInfo> traceInfos; // sorted on name
 
 	// settings
+	std::string vdpName = "VDP"; // which VDP to show
 	gl::vec4 gridColor{0.0f, 0.0f, 0.0f, 0.5f}; // RGBA
 	gl::vec4 fadeOutColor{0.0f, 0.0f, 0.0f, 0.75f}; // RGBA
 	gl::vec4 beamColor{1.0f, 0.0f, 0.0f, 0.8f}; // RGBA
@@ -85,6 +86,7 @@ private:
 
 	static constexpr auto persistentElements = std::tuple{
 		PersistentElement{"show",           &ImGuiRasterViewer::show},
+		PersistentElement{"vdp",            &ImGuiRasterViewer::vdpName},
 		PersistentElement{"zoom",           &ImGuiRasterViewer::zoomSelect},
 		PersistentElement{"grid",           &ImGuiRasterViewer::showGrid},
 		PersistentElement{"fadeOut",        &ImGuiRasterViewer::showFadeOut},

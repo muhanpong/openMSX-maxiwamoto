@@ -27,6 +27,8 @@ public:
 
 private:
 	std::string title;
+	std::string vdpName = "VDP"; // which VDP to show
+	int manualBank = -1; // V9968 VRAM bank, -1 -> follow the VDP
 
 	bool overrideAll    = false;
 	bool overrideMode   = false;
@@ -68,6 +70,8 @@ private:
 	static constexpr auto validSizes = {8, 16};
 	static constexpr auto persistentElements = std::tuple{
 		PersistentElement{"show",                &ImGuiSpriteViewer::show},
+		PersistentElement   {"vdp",             &ImGuiSpriteViewer::vdpName},
+		PersistentElementMinMax{"vramBank",     &ImGuiSpriteViewer::manualBank, -1, 16},
 		PersistentElement{"overrideAll",         &ImGuiSpriteViewer::overrideAll},
 		PersistentElement{"overrideMode",        &ImGuiSpriteViewer::overrideMode},
 		PersistentElement{"overrideSize",        &ImGuiSpriteViewer::overrideSize},
@@ -81,8 +85,8 @@ private:
 		PersistentElementEnum{"size",            &ImGuiSpriteViewer::manualSize, validSizes},
 		PersistentElementMax{"mag",              &ImGuiSpriteViewer::manualMag, 2},
 		PersistentElementMax{"transparent",      &ImGuiSpriteViewer::manualTransparent, 2},
-		PersistentElementMax{"patBase",          &ImGuiSpriteViewer::manualPatBase, 0x20000},
-		PersistentElementMax{"attBase",          &ImGuiSpriteViewer::manualAttBase, 0x20000},
+		PersistentElementMax{"patBase",          &ImGuiSpriteViewer::manualPatBase, 0x40000},
+		PersistentElementMax{"attBase",          &ImGuiSpriteViewer::manualAttBase, 0x40000},
 		PersistentElementMax{"verticalScroll",   &ImGuiSpriteViewer::manualVerticalScroll, 256},
 		PersistentElementMax{"lines",            &ImGuiSpriteViewer::manualLines, 3},
 		PersistentElementMax{"zoom",             &ImGuiSpriteViewer::zoom, 8},

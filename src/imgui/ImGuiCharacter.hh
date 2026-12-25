@@ -30,6 +30,8 @@ public:
 
 private:
 	std::string title;
+	std::string vdpName = "VDP"; // which VDP to show
+	int manualBank = -1; // V9968 VRAM bank, -1 -> follow the VDP
 
 	int zoom = 0; // 0->1x, 1->2x, ..., 7->8x
 	int overrideColorValue = 0xf1;
@@ -72,6 +74,8 @@ private:
 
 	static constexpr auto persistentElements = std::tuple{
 		PersistentElement   {"show",            &ImGuiCharacter::show},
+		PersistentElement   {"vdp",             &ImGuiCharacter::vdpName},
+		PersistentElementMinMax{"vramBank",     &ImGuiCharacter::manualBank, -1, 16},
 		PersistentElement   {"overrideAll",     &ImGuiCharacter::overrideAll},
 		PersistentElement   {"overrideMode",    &ImGuiCharacter::overrideMode},
 		PersistentElement   {"overrideFgCol",   &ImGuiCharacter::overrideFgCol},
@@ -98,9 +102,9 @@ private:
 		PersistentElementMax{"fgBlink",         &ImGuiCharacter::manualFgBlink, 16},
 		PersistentElementMax{"bgBlink",         &ImGuiCharacter::manualBgBlink, 16},
 		PersistentElement   {"blink",           &ImGuiCharacter::manualBlink},
-		PersistentElementMax{"patBase",         &ImGuiCharacter::manualPatBase, 0x20000},
-		PersistentElementMax{"colBase",         &ImGuiCharacter::manualColBase, 0x20000},
-		PersistentElementMax{"namBase",         &ImGuiCharacter::manualNamBase, 0x20000},
+		PersistentElementMax{"patBase",         &ImGuiCharacter::manualPatBase, 0x40000},
+		PersistentElementMax{"colBase",         &ImGuiCharacter::manualColBase, 0x40000},
+		PersistentElementMax{"namBase",         &ImGuiCharacter::manualNamBase, 0x40000},
 		PersistentElementMax{"rows",            &ImGuiCharacter::manualRows, 3},
 		PersistentElementMax{"color0",          &ImGuiCharacter::manualColor0, 16 + 1}
 	};

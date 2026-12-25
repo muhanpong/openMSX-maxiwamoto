@@ -348,6 +348,9 @@ public:
 	[[nodiscard]] VDPVRAM& getVRAM() {
 		return *vram;
 	}
+	[[nodiscard]] const VDPVRAM& getVRAM() const {
+		return *vram;
+	}
 
 	/** Are we currently superimposing?
 	 * In case of superimpose, returns a pointer to the to-be-superimposed
@@ -1398,6 +1401,16 @@ private:
 		[[nodiscard]] uint8_t read(unsigned address) override;
 		void write(unsigned address, uint8_t value, EmuTime time) override;
 	} vdpPaletteDebug;
+
+	/** V9968 only: all 256 palette entries in their native 5:5:5 format. */
+	struct ExtPaletteDebug final : SimpleDebuggable {
+		explicit ExtPaletteDebug(VDP& vdp);
+		[[nodiscard]] uint8_t read(unsigned address) override;
+		void write(unsigned address, uint8_t value, EmuTime time) override;
+	private:
+		VDP& vdp;
+	};
+	std::unique_ptr<ExtPaletteDebug> extPaletteDebug;
 
 	struct VRAMPointerDebug final : SimpleDebuggable {
 		explicit VRAMPointerDebug(const VDP& vdp);

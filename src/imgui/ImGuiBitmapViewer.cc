@@ -121,8 +121,10 @@ void ImGuiBitmapViewer::paint(MSXMotherBoard* motherBoard)
 
 	ImGui::SetNextWindowSize({528, 620}, ImGuiCond_FirstUseEver);
 	im::Window(title.c_str(), &show, [&]{
-		auto* vdp = dynamic_cast<VDP*>(motherBoard->findDevice("VDP")); // TODO name based OK?
+		auto* vdp = selectVDP(*motherBoard, vdpName);
 		if (!vdp || vdp->isMSX1VDP()) return;
+		auto vdpBanks = vdp->getVRAMBanks();
+		auto bank = selectVramBank(*vdp, vdpBanks.bg, manualBank);
 
 		auto parseMode = [](DisplayMode mode, bool planar) {
 			auto base = mode.getBase();
@@ -200,7 +202,7 @@ void ImGuiBitmapViewer::paint(MSXMotherBoard* motherBoard)
 		ImGui::Dummy(ImVec2(15, 1));
 		ImGui::SameLine();
 
-		const auto& vram = vdp->getVRAM();
+		auto vram = getVramBank(*vdp, bank);
 		int mode   = manualMode   ? bitmapScrnMode : vdpMode;
 		int page   = manualPage   ? bitmapPage     : vdpPage;
 		int lines  = manualLines  ? bitmapLines    : vdpLines;
@@ -220,7 +222,7 @@ void ImGuiBitmapViewer::paint(MSXMotherBoard* motherBoard)
 		rasterBeamPos.x /= divX;
 
 		im::Group([&]{
-			manager.palette->drawSelector();
+			manager.palette->drawSelector(vdp->getName());
 			ImGui::Separator();
 			zoomAndGridSettings(bitmapZoom, bitmapGrid, bitmapGridColor);
 			ImGui::Separator();
@@ -298,6 +300,9 @@ void ImGuiBitmapViewer::paint(MSXMotherBoard* motherBoard)
 			//   ambiguous (but the drawn overlay should be fine).
 			im::DisabledIndent(!inProgress, [&]{
 				ImGui::TextUnformatted(formatted.str);
+				if (vdp->getVRAM().getNumBanks() > 1) {
+					ImGui::StrCat("VRAM banks: source=", vdpBanks.src, ", destination=", vdpBanks.dst);
+				}
 			});
 		});
 
@@ -307,7 +312,7 @@ void ImGuiBitmapViewer::paint(MSXMotherBoard* motherBoard)
 		if (color0 < 16) palette[0] = palette[color0];
 
 		MemBuffer<uint32_t> pixels(512 * 256 * 4 * 2); // max size: screen 6/7, show all pages
-		renderBitmap(vram.getData(), palette, vdp->isEPAL(), mode, height, page,
+		renderBitmap(vram, palette, vdp->isEPAL(), mode, height, page,
 				pixels.data());
 		updateTexture(bitmapTex, {width, height}, pixels);
 		int zx = (1 + bitmapZoom) * divX;
@@ -357,12 +362,13 @@ void ImGuiBitmapViewer::paint(MSXMotherBoard* motherBoard)
 			};
 			if ((showCmdOverlay == 2) || ((showCmdOverlay == 1) && inProgress)) {
 				auto [sx2, sy2, dx2, dy2] = cmdEngine.getInprogressPosition();
-				if (formatted.srcRect) {
+				// The command may work on other V9968 VRAM banks than the shown one.
+				if (formatted.srcRect && (vdpBanks.src == bank)) {
 					drawOverlay(*formatted.srcRect, sx2, sy2,
 					            ImGui::ColorConvertFloat4ToU32(colorSrcDone),
 					            ImGui::ColorConvertFloat4ToU32(colorSrcTodo));
 				}
-				if (formatted.dstRect) {
+				if (formatted.dstRect && (vdpBanks.dst == bank)) {
 					drawOverlay(*formatted.dstRect, dx2, dy2,
 					            ImGui::ColorConvertFloat4ToU32(colorDstDone),
 					            ImGui::ColorConvertFloat4ToU32(colorDstTodo));
@@ -405,7 +411,7 @@ void ImGuiBitmapViewer::paint(MSXMotherBoard* motherBoard)
 				default: assert(false);
 				}
 
-				auto value = vram.getData()[physAddr];
+				auto value = vram[physAddr];
 				auto color = [&] -> uint8_t {
 					switch (mode) {
 					case SCR5: case SCR7: case SCR7NP:

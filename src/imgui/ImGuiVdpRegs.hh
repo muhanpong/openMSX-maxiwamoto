@@ -3,6 +3,8 @@
 
 #include "ImGuiPart.hh"
 
+#include <string>
+
 namespace openmsx {
 
 class ImGuiManager;
@@ -21,6 +23,7 @@ public:
 	bool show = false;
 
 private:
+	std::string vdpName = "VDP"; // which VDP to show
 	int hoveredFunction = -1;
 	bool explanation = true;
 	bool openControl = false;
@@ -35,6 +38,7 @@ private:
 
 	static constexpr auto persistentElements = std::tuple{
 		PersistentElement{"show",        &ImGuiVdpRegs::show},
+		PersistentElement{"vdp",         &ImGuiVdpRegs::vdpName},
 		PersistentElement{"explanation", &ImGuiVdpRegs::explanation},
 		PersistentElement{"openControl", &ImGuiVdpRegs::openControl},
 		PersistentElement{"openMode",    &ImGuiVdpRegs::openMode},

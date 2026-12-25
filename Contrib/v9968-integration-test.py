@@ -189,6 +189,13 @@ def main():
         assert [int(e.command(f'debug read {{VDP regs}} {r}')) for r in (28,29,30)]==[0,0,0]
         regs({21:0})
         results.append('VRAM banks address 4 MiB and survive save/load')
+        assert int(e.command('debug size {VDP palette 256}'))==0x200
+        saved=read('VDP palette 256',0,0x200)
+        blob('VDP palette 256',2*200,bytes([0x34,0x52])) # a 5:5:5 entry the 32 byte view can't reach
+        assert read('VDP palette 256',2*200,2)=='3452'
+        assert read('VDP palette 256',0,2*200)==saved[:4*200] and read('VDP palette 256',2*201,2*55)==saved[4*201:]
+        blob('VDP palette 256',0,bytes.fromhex(saved))
+        results.append('All 256 palette entries are readable and writable by the debugger')
         # CPU accesses take slots from a running command, but must not undo its
         # progress, whichever bank they go to and whether they read or write.
         def commandWithCpuAccess(bank,read):

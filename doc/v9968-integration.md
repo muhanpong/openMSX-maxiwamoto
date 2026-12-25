@@ -39,6 +39,21 @@ The separate `HRA_V9968` extension uses its own ports at 88h and video output.
 A game that only accesses the primary VDP at 98h will not automatically use it.
 For primary-VDP software testing, use one of the machine variants above.
 
+## Debugger
+
+The bitmap, tile, sprite, register, palette and raster beam viewers have a
+"Show VDP" selector when the machine has more than one MSX VDP, for example with
+the `HRA_V9968` extension. The bitmap, tile and sprite viewers follow the
+background or sprite VRAM bank of the V9968 (R#29), or show a fixed bank. The
+raster beam viewer only updates for the active `videosource`.
+
+For scripts, `VDP palette 256` (`V9968 palette 256` for the extension) gives all
+256 palette entries: 2 bytes each, low byte first, 5 bits per component in the
+order green, red, blue. `VDP palette` remains the first 16 entries.
+
+The custom palette of the palette editor has 3 bits per component, also when it
+is used for a V9968.
+
 ## Compatibility and scope
 
 Normal machine definitions retain their V9938/V9958. The integration keeps the

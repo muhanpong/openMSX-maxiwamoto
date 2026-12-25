@@ -2,6 +2,7 @@
 
 #include "ImGuiCpp.hh"
 #include "ImGuiUtils.hh"
+#include "ImGuiVDPUtils.hh"
 #include "VDPRegisterViewer.hh"
 
 #include "VDP.hh"
@@ -283,9 +284,9 @@ static constexpr auto registerDescriptionsV9968_New = std::array{
 	RD{{" 0 ", "CMD", "VDS", "YAE", "YJK", "WTE", "MSK", "SP2"}, "V9958 control register"}, // R#25
 	RD{{" 0 ", " 0 ", "HO8", "HO7", "HO6", "HO5", "HO4", "HO3"}, "Horizontal scroll register high"}, // R#26
 	RD{{" 0 ", " 0 ", " 0 ", " 0 ", " 0 ", "HO2", "HO1", "HO0"}, "Horizontal scroll register low"}, // R#27
-	RD{{" - ", " - ", " - ", " - ", " - ", " - ", " - ", " - "}, ""}, // R#28
-	RD{{" - ", " - ", " - ", " - ", " - ", " - ", " - ", " - "}, ""}, // R#29
-	RD{{" - ", " - ", " - ", " - ", " - ", " - ", " - ", " - "}, ""}, // R#30
+	RD{{" 0 ", " 0 ", " 0 ", " 0 ", "CB3", "CB2", "CB1", "CB0"}, "CPU VRAM bank register"}, // R#28
+	RD{{"SB3", "SB2", "SB1", "SB0", "BB3", "BB2", "BB1", "BB0"}, "Display VRAM bank register"}, // R#29
+	RD{{"DB3", "DB2", "DB1", "DB0", "SB3", "SB2", "SB1", "SB0"}, "Command VRAM bank register"}, // R#30
 	RD{{" - ", " - ", " - ", " - ", " - ", " - ", " - ", " - "}, ""}, // R#31
 
 	RD{{"SX7", "SX6", "SX5", "SX4", "SX3", "SX2", "SX1", "SX0"}, "Source X low register"}, // R#32
@@ -656,6 +657,11 @@ static constexpr auto versionedFunctions = std::array{
 	V{VER_ALL, R{{S{25, 0x04}}, "enable/disable WAIT (not used on MSX)", &noExplanation}},
 
 	V{VER_V9968, R{{S{25, 0x80}}, "sprite priority shuffle", [](uint32_t v) { return tmpStrCat("sprite priority shuffle: ", v ? "enabled"sv : "disabled"sv, '\n'); }}},
+	V{VER_V9968_NEW, R{{S{28, 0x0F}}, "VRAM bank for CPU access", [](uint32_t v) { return tmpStrCat("VRAM banks: CPU=", v); }}},
+	V{VER_V9968_NEW, R{{S{29, 0x0F}}, "VRAM bank for the background", [](uint32_t v) { return tmpStrCat(" background=", v); }}},
+	V{VER_V9968_NEW, R{{S{29, 0xF0}}, "VRAM bank for the sprites", [](uint32_t v) { return tmpStrCat(" sprites=", v); }}},
+	V{VER_V9968_NEW, R{{S{30, 0x0F}}, "VRAM bank for the source of VDP commands", [](uint32_t v) { return tmpStrCat(" command-source=", v); }}},
+	V{VER_V9968_NEW, R{{S{30, 0xF0}}, "VRAM bank for the destination of VDP commands", [](uint32_t v) { return tmpStrCat(" command-destination=", v, '\n'); }}},
 	V{VER_ALL, R{{S{25, 0}}, "", &spacing}},
 
 
@@ -860,7 +866,7 @@ void ImGuiVdpRegs::paint(MSXMotherBoard* motherBoard)
 
 	ImGui::SetNextWindowSize(gl::vec2{41, 29} * ImGui::GetFontSize(), ImGuiCond_FirstUseEver);
 	im::Window("VDP registers", &show, [&]{
-		auto* vdp = dynamic_cast<VDP*>(motherBoard->findDevice("VDP")); // TODO name based OK?
+		auto* vdp = selectVDP(*motherBoard, vdpName);
 		if (!vdp) return;
 		auto time = motherBoard->getCurrentTime();
 		const bool tms99x8 = vdp->isMSX1VDP();
@@ -912,7 +918,8 @@ void ImGuiVdpRegs::paint(MSXMotherBoard* motherBoard)
 				if (v9958) {
 					im::TreeNode(v9968 ? "V9958/V9968 registers" : "V9958 registers", &openV9958, [&]{
 						static constexpr auto v9958Regs = std::to_array<uint8_t>({25, 26, 27});
-						viewer.drawSection(v9958Regs);
+						static constexpr auto v9968Regs = std::to_array<uint8_t>({25, 26, 27, 28, 29, 30});
+						viewer.drawSection(vdp->isV9968_New() ? make_span(v9968Regs) : make_span(v9958Regs));
 					});
 				}
 			});

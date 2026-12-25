@@ -7,6 +7,8 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <string>
+#include <string_view>
 
 namespace openmsx {
 
@@ -27,7 +29,11 @@ public:
 
 	// For the viewers that use this palette: a combo box to select the
 	// palette, and a button to open the palette editor.
-	void drawSelector();
+	// The editor then shows the VDP with this name.
+	void drawSelector(std::string_view vdpName);
+
+	// The VDP that is selected in the palette editor.
+	[[nodiscard]] VDP* getVDP(MSXMotherBoard& motherBoard) const;
 
 public:
 	im::WindowStatus window;
@@ -38,11 +44,13 @@ private:
 	static constexpr int PALETTE_CUSTOM = 1;
 	static constexpr int PALETTE_FIXED = 2;
 	int selectedColor = 0;
+	std::string editorVdpName = "VDP"; // which VDP to edit
 
-	std::array<uint16_t, 256> customPalette; // palette in MSX format: 0GRB nibbles
+	std::array<uint16_t, 256> customPalette; // palette in V9938 format (also for a V9968): 0GRB nibbles
 
 	static constexpr auto persistentElements = std::tuple{
 		PersistentElement   {"show",    &ImGuiPalette::window},
+		PersistentElement   {"vdp",     &ImGuiPalette::editorVdpName},
 		PersistentElementMax{"palette", &ImGuiPalette::whichPalette, 3}
 		// manually handle "customPalette"
 	};

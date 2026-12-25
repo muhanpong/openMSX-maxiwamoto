@@ -2,6 +2,7 @@
 
 #include "ImGuiCpp.hh"
 #include "ImGuiUtils.hh"
+#include "ImGuiVDPUtils.hh"
 
 #include "VDP.hh"
 
@@ -107,6 +108,8 @@ static bool coloredButton(const char* id, ImU32 color, ImVec2 size)
 std::array<uint32_t, 256> ImGuiPalette::getPalette(const VDP* vdp) const
 {
 	std::array<uint32_t, 256> result;
+	// Only the palette of the V9968 itself has 5 bits per component.
+	bool hasEPAL = (whichPalette == PALETTE_VDP) && vdp && vdp->hasEPAL();
 	if (vdp && vdp->isMSX1VDP() && (whichPalette != PALETTE_CUSTOM)) {
 		auto rgb = vdp->getMSX1Palette();
 		for (auto i : xrange(256)) {
@@ -128,7 +131,7 @@ std::array<uint32_t, 256> ImGuiPalette::getPalette(const VDP* vdp) const
 			}
 		}();
 		for (auto i : xrange(256)) {
-			result[i] = toRGBA(vdp->hasEPAL(), rgb[i]);
+			result[i] = toRGBA(hasEPAL, rgb[i]);
 		}
 	}
 	return result;
@@ -137,6 +140,8 @@ std::array<uint32_t, 256> ImGuiPalette::getPalette(const VDP* vdp) const
 std::array<uint32_t, 4 * 256> ImGuiPalette::getPaletteWithTP(const VDP* vdp) const
 {
 	std::array<uint32_t, 4 * 256> result;
+	// Only the palette of the V9968 itself has 5 bits per component.
+	bool hasEPAL = (whichPalette == PALETTE_VDP) && vdp && vdp->hasEPAL();
 	if (vdp && vdp->isMSX1VDP() && (whichPalette != PALETTE_CUSTOM)) {
 		auto rgb = vdp->getMSX1Palette();
 		for (auto i : xrange(256)) {
@@ -158,20 +163,26 @@ std::array<uint32_t, 4 * 256> ImGuiPalette::getPaletteWithTP(const VDP* vdp) con
 			}
 		}();
 		for (auto i : xrange(256)) {
-			result[256 * 0 + i] = toRGBA(vdp->hasEPAL(), rgb[i], 1.00f);
-			result[256 * 1 + i] = toRGBA(vdp->hasEPAL(), rgb[i], 0.75f);
-			result[256 * 2 + i] = toRGBA(vdp->hasEPAL(), rgb[i], 0.50f);
-			result[256 * 3 + i] = toRGBA(vdp->hasEPAL(), rgb[i], 0.25f);
+			result[256 * 0 + i] = toRGBA(hasEPAL, rgb[i], 1.00f);
+			result[256 * 1 + i] = toRGBA(hasEPAL, rgb[i], 0.75f);
+			result[256 * 2 + i] = toRGBA(hasEPAL, rgb[i], 0.50f);
+			result[256 * 3 + i] = toRGBA(hasEPAL, rgb[i], 0.25f);
 		}
 	}
 	return result;
 }
 
-void ImGuiPalette::drawSelector()
+VDP* ImGuiPalette::getVDP(MSXMotherBoard& motherBoard) const
+{
+	return findVDP(motherBoard, editorVdpName);
+}
+
+void ImGuiPalette::drawSelector(std::string_view vdpName)
 {
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
 	ImGui::Combo("Palette", &whichPalette, "VDP\000Custom\000Fixed\000");
 	if (ImGui::Button("Open palette editor")) {
+		editorVdpName = vdpName;
 		window.raise();
 	}
 }
@@ -180,15 +191,15 @@ void ImGuiPalette::paint(MSXMotherBoard* motherBoard)
 {
 	if (!window.open) return;
 	im::Window("Palette editor", window, [&]{
-		VDP* vdp = motherBoard ? dynamic_cast<VDP*>(motherBoard->findDevice("VDP")) : nullptr; // TODO name based OK?
-
-		bool hasEPAL = vdp->hasEPAL();
+		VDP* vdp = motherBoard ? selectVDP(*motherBoard, editorVdpName) : nullptr;
 
 		ImGui::RadioButton("VDP palette", &whichPalette, PALETTE_VDP);
 		ImGui::SameLine();
 		ImGui::RadioButton("Custom palette", &whichPalette, PALETTE_CUSTOM);
 		ImGui::SameLine();
 		ImGui::RadioButton("Fixed palette", &whichPalette, PALETTE_FIXED);
+
+		bool hasEPAL = (whichPalette == PALETTE_VDP) && vdp && vdp->hasEPAL();
 
 		std::array<uint16_t, 256> paletteCopy; // uninitialized
 		bool disabled = (whichPalette == PALETTE_FIXED) ||

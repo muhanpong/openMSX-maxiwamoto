@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <memory>
 #include <string_view>
+#include <span>
 #include <vector>
 
 namespace openmsx {
@@ -206,6 +207,11 @@ public:
 	  *         be found.
 	  */
 	[[nodiscard]] MSXDevice* findDevice(std::string_view name);
+
+	/** All MSXDevices in this machine (including extensions), in no
+	  * particular order.
+	  */
+	[[nodiscard]] std::span<MSXDevice* const> getDevices() const { return availableDevices; }
 
 	/** Some MSX device parts are shared between several MSX devices
 	  * (e.g. all memory mappers share IO ports 0xFC-0xFF). But this

@@ -56,12 +56,13 @@ The device for each port is chosen in Controls > Port 1/2 Controls > Device Type
 |---|---|
 | MSX Joystick (default) | D-pad or left stick, A and B are triggers A and B; ports 1 and 2 are the MSX's two joystick ports |
 | Cursor Keys | for games played on the keyboard: the D-pad presses the cursor keys, A presses Space and B presses M |
+| JoyMega (Mega Drive pad) | a six-button Mega Drive pad on a JoyMega adapter, for games that support it: Y, B, A are its A, B, C, L, X, R its X, Y, Z, Start is Start and Select is Mode; no button presses a key |
 | MSX Mouse | RetroArch's mouse |
 | Arkanoid Vaus Paddle | Arkanoid's paddle, turned by the mouse's horizontal motion, the left button fires; Arkanoid games need it, with the MSX mouse the bat jumps across the screen |
 | Keyboard | nothing in the MSX port; the port's pad buttons can be remapped to keyboard keys (Quick Menu > Controls), such as F8 |
 | None | nothing in that port |
 
-With either RetroPad device, X presses Space, Y Return, Start F1, Select F5, L Esc and R Shift. A keyboard works as the MSX keyboard.
+With the MSX joystick or the cursor keys, X presses Space, Y Return, Start F1, Select F5, L Esc and R Shift. A keyboard works as the MSX keyboard.
 
 L3 on port 1 is Machine Info (remappable in Quick Menu > Controls): the game stops and the machine is shown in the picture as standalone's Machine > Current setup has it: maker, model, year, type, region, RAM and VRAM size, VDP version, disk drives and cartridge slots, its description, and what is in each slot, at least at 640x480, a page at a time. The same button shows the next page, and after the last one returns to the game; the pages name it Machine Info button, as RetroArch does not tell the core which button it is remapped to. It needs Video Output at Software, the default.
 

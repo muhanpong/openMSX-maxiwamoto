@@ -84,9 +84,12 @@ public:
 
 	/** Steal a VRAM access slot from the CmdEngine.
 	 * Used when the CPU reads/writes VRAM.
+	 * The command engine must already be synced to 'time': this moves
+	 * 'engineTime' forward, so work that wasn't executed yet would be lost.
 	 * @param time The moment in time the CPU read/write is performed.
 	 */
 	void stealAccessSlot(EmuTime time) {
+		assert(!CMD || engineTime >= time);
 		if (CMD && engineTime <= time) {
 			// take the next available slot
 			engineTime = getNextAccessSlot(time, VDPAccessSlots::Delta::D1);

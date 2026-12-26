@@ -58,6 +58,10 @@ endif
 
 ifneq ($(filter android,$(OPENMSX_TARGET_OS)),)
 TRIPLE_OS:=linux
+else ifeq ($(OPENMSX_TARGET_OS),ios)
+# the configure scripts know iOS's system as Darwin (its compiler flags come
+# from platform-ios.mk)
+TRIPLE_OS:=darwin
 else
 TRIPLE_OS:=$(OPENMSX_TARGET_OS)
 endif
@@ -410,6 +414,11 @@ CONFIGURE_OVERRIDE_TCL+=--disable-langinfo
 # structs are present, the functions are also present. So we override the
 # detection of the structs.
 CONFIGURE_OVERRIDE_TCL+=tcl_cv_struct_dirent64=no tcl_cv_struct_stat64=no
+endif
+ifeq ($(OPENMSX_TARGET_OS),ios)
+# the macOS parts of Tcl use functions that iOS has not, and an app may not
+# load code of its own anyway
+CONFIGURE_OVERRIDE_TCL+=--disable-corefoundation --disable-load
 endif
 $(BUILD_DIR)/$(PACKAGE_TCL)/Makefile: \
   $(SOURCE_DIR)/$(PACKAGE_TCL)/.extracted

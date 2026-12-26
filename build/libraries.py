@@ -223,6 +223,8 @@ class GL(Library):
 			if environ.get('LIBRETRO') == 'true':
 				return ('<GL/glew.h>', )
 			return ('<GLES3/gl3.h>', )
+		elif platform == 'ios':
+			return ('<OpenGLES/ES3/gl.h>', )
 		elif platform == 'libounce':
 			# no desktop GL headers in libounce: GLEW's (the libretro core)
 			return ('<GL/glew.h>', )
@@ -255,6 +257,8 @@ class GL(Library):
 	def getLinkFlags(cls, platform, linkStatic, distroRoot):
 		if platform == 'darwin':
 			return '-framework OpenGL'
+		elif platform == 'ios':
+			return '-framework OpenGLES'
 		elif platform == 'android':
 			return '-lGLESv3 -lEGL'
 		elif platform.startswith('mingw'):
@@ -281,7 +285,7 @@ class GL(Library):
 
 	@classmethod
 	def getVersion(cls, platform, linkStatic, distroRoot):
-		if platform == 'android':
+		if platform in ('android', 'ios'):
 			return 'ES 3.0'
 		def execute(cmd, log):
 			versionPairs = tuple(
@@ -310,28 +314,32 @@ class GLEW(Library):
 
 	# On Android the standalone renderer is built for OpenGL ES (OPENMSX_GLES),
 	# which needs no GLEW: probe the GLES header instead and link nothing
-	# extra. The libretro core (LIBRETRO=true) builds GLEW on Android too.
+	# extra. The libretro core (LIBRETRO=true) builds GLEW on Android too, but
+	# not on iOS, which has neither desktop GL nor EGL.
 	@staticmethod
-	def _glesAndroid(platform):
-		return platform == 'android' and environ.get('LIBRETRO') != 'true'
+	def _gles(platform):
+		return platform == 'ios' or (
+			platform == 'android' and environ.get('LIBRETRO') != 'true')
 
 	@classmethod
 	def isSystemLibrary(cls, platform):
-		return cls._glesAndroid(platform)
+		return cls._gles(platform)
 
 	@classmethod
 	def getHeaders(cls, platform):
-		if cls._glesAndroid(platform):
-			return ('<GLES3/gl3.h>', )
+		if cls._gles(platform):
+			return GL.getHeaders(platform)
 		return super().getHeaders(platform)
 
 	@classmethod
 	def getFunction(cls, platform):
-		return 'glGenTextures' if cls._glesAndroid(platform) else cls.function
+		return 'glGenTextures' if cls._gles(platform) else cls.function
 
 	@classmethod
 	def getLinkFlags(cls, platform, linkStatic, distroRoot):
-		if cls._glesAndroid(platform):
+		if platform == 'ios':
+			return GL.getLinkFlags(platform, linkStatic, distroRoot)
+		if cls._gles(platform):
 			return '-lGLESv3'
 		return super().getLinkFlags(platform, linkStatic, distroRoot)
 

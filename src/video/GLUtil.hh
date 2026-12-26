@@ -4,8 +4,13 @@
 #ifdef OPENMSX_GLES
 // OpenGL ES 3.0 (Android, iOS, desktop GLES for testing): no GLEW, the
 // platform's GLES headers and libraries provide every function directly.
+#ifdef __APPLE__
+#include <OpenGLES/ES3/gl.h>
+#include <OpenGLES/ES3/glext.h>
+#else
 #include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
+#endif
 #else
 // Include GLEW headers.
 #include <GL/glew.h>

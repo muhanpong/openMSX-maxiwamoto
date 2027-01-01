@@ -905,6 +905,7 @@ void startWithFallback()
 
 void contextReset()
 {
+#ifndef OPENMSX_GLES // no GLEW there, and only the Software output
 	glewExperimental = GL_TRUE;
 	// GLEW loads the GL functions first and then EGL's, which needs an EGL
 	// display: with a GLX context from the frontend there is none, as with
@@ -914,6 +915,7 @@ void contextReset()
 		log(RETRO_LOG_ERROR, "GLEW: %s\n", reinterpret_cast<const char*>(glewGetErrorString(err)));
 		return;
 	}
+#endif
 	contextAlive = true;
 	if (!reactor) {
 		gl::context.emplace();
@@ -1560,8 +1562,8 @@ RETRO_API bool retro_load_game(const retro_game_info* game)
 	setupDirectories();
 
 	// Software: no GL context to wait for, openMSX starts now
-#if defined(__ANDROID__) || defined(__SWITCH2__)
-	// Android and Switch 2: RetroArch has OpenGL ES there, which openMSX's
+#if defined(__ANDROID__) || defined(__SWITCH2__) || defined(OPENMSX_GLES)
+	// Android, iOS and Switch 2: RetroArch has OpenGL ES there, which openMSX's
 	// OpenGL renderer does not draw with; the Software output works
 	// everywhere
 	softwareOutput = true;

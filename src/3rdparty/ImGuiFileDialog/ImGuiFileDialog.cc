@@ -103,6 +103,10 @@ static void RightAlignText(const char* text, const char* maxWidthText)
 #define _IGFD_UNIX_
 #define stricmp strcasecmp
 #include <sys/types.h>
+#include <sys/stat.h>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
 // this option need c++17
 #ifndef USE_STD_FILESYSTEM
 #include <dirent.h>
@@ -620,6 +624,9 @@ public:
                 std::string str = std::string("FS.mkdir('") + vName + "');";
                 emscripten_run_script(str.c_str());
                 res = true;
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+                // openMSX: there is no system() on iOS
+                res = mkdir(vName.c_str(), 0755) == 0;
 #elif defined(_IGFD_UNIX_)
                 char buffer[PATH_MAX] = {};
                 snprintf(buffer, PATH_MAX, "mkdir -p \"%s\"", vName.c_str());

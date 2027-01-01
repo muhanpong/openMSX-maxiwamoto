@@ -116,7 +116,7 @@ else ifeq ($(OPENMSX_TARGET_OS),libounce)
 # Switch 2: libstdc++ comes with libounce, as a shared library
 COMPILE_FLAGS+=-fPIC
 LINK_FLAGS+=-Wl,--version-script=src/libretro/link.T -Wl,-Bsymbolic
-else ifeq ($(OPENMSX_TARGET_OS),darwin)
+else ifneq ($(filter darwin ios,$(OPENMSX_TARGET_OS)),)
 # Two-level namespaces keep the core's symbols its own
 LINK_FLAGS+=-Wl,-exported_symbols_list,src/libretro/exports.txt -Wl,-undefined,error
 else
@@ -257,8 +257,8 @@ else
 endif
 
 ifeq ($(LIBRETRO),true)
-# libretro names a macOS core .dylib
-LIBRARY_FILE:=openmsx_libretro$(if $(filter darwin,$(OPENMSX_TARGET_OS)),.dylib,$(LIBRARYEXT))
+# libretro names a macOS or iOS core .dylib
+LIBRARY_FILE:=openmsx_libretro$(if $(filter darwin ios,$(OPENMSX_TARGET_OS)),.dylib,$(LIBRARYEXT))
 else
 LIBRARY_FILE:=openmsx$(LIBRARYEXT)
 endif
@@ -306,7 +306,7 @@ endif # goal requires dependencies
 SOURCE_DIRS:=$(sort $(shell find src -type d))
 
 SOURCES_FULL:=$(foreach dir,$(SOURCE_DIRS),$(sort $(wildcard $(dir)/*.cc)))
-ifeq ($(OPENMSX_TARGET_OS),darwin)
+ifneq ($(filter darwin ios,$(OPENMSX_TARGET_OS)),)
 SOURCES_FULL+=$(foreach dir,$(SOURCE_DIRS),$(sort $(wildcard $(dir)/*.mm)))
 endif
 SOURCES_FULL:=$(filter-out %Test.cc,$(SOURCES_FULL))
@@ -457,7 +457,11 @@ LINK_FLAGS+=$(LIBRARY_LINK_FLAGS)
 # OPENMSX_GLES=true. GLEW is not used then; the GLES library is linked instead.
 ifeq ($(OPENMSX_GLES),true)
 COMPILE_FLAGS+=-DOPENMSX_GLES
+ifeq ($(OPENMSX_TARGET_OS),ios)
+LINK_FLAGS+=-framework OpenGLES
+else
 LINK_FLAGS+=-lGLESv2 -lEGL
+endif
 endif
 
 
